@@ -1730,7 +1730,7 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
        段內照職業排、同職業再照姓名，跟名單管理與出勤系統畫面上的順序同一套
        （前端的 JOB_OPTIONS / compareByJob_）。這兩邊的順序要是對不起來，
        拿匯出的表去跟畫面核對就會一直找不到人。 */
-    const JOB_ORDER = ["龍吟", "碎夢", "素問", "九靈", "神相", "玄機", "潮光", "鐵衣", "血河"];
+    const JOB_ORDER = ["龍吟", "碎夢", "素問", "九靈", "神相", "玄機", "潮光", "鐵衣", "血河", "滄瀾"];
     const jobIdx = (j: unknown) => {
       const i = JOB_ORDER.indexOf(String(j ?? ""));
       return i < 0 ? JOB_ORDER.length : i;
