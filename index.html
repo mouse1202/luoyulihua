@@ -8232,62 +8232,88 @@
       }).join('\n');
     }
 
+    /* 改名被擋下來時，能問使用者解決的就跳窗問、問完用 retry 重送一次；
+       真的沒救才顯示完整的衝突清單。兩條改名的路共用這一支：
+
+         名字對照的「改名」按鈕 → doRenamePlayer_
+         名單管理改完名字按儲存 → renameThenSave_
+
+       以前這段只長在前者身上。後者遇到一模一樣的衝突卻只丟一句「已經有資料
+       了」，同一件事換條路就變死路 —— 實際出事過：甘瀮涼要改叫夏蒂玉，兩邊在
+       1128幫戰都有一筆 X（內容完全一樣、本來就准合併），從名單管理改就是改不
+       動。而且它還叫人去「名字對照」處理，那頁只列不在名單上的名字，那時候
+       夏蒂玉還掛在外援名單上，去了只會看到一片空白。
+
+       retry(merge, clearAutoX) 由呼叫端給，決定重送成功之後要接著做什麼。 */
+    function handleRenameFailure_(res, oldName, newName, merge, clearAutoX, retry, prefix) {
+      // 同一場戰鬥裡兩個名字都在場 —— 那是兩個人，怎麼樣都不能改
+      if (res && res.sameBattle && res.sameBattle.length) {
+        showAlertModal('不能改名\n\n' + res.message + '\n\n同時出現在：\n' +
+          res.sameBattle.map(function (b) { return '・' + b; }).join('\n') +
+          '\n\n同一場戰鬥裡兩個人都在場，不可能是同一個人改名。' +
+          '如果「' + oldName + '」只是被移出名單，請到「管理名單」把他加回去。');
+        return;
+      }
+
+      /* 新名字那一整排 X 是系統自己補的 —— 他被當成新人加進名單，所以
+         加入前的每一場都先記了 X，不是真的缺席（見 0032）。先問一次，
+         清掉之後舊名字的真紀錄才接得過去，不用人一格一格去改。 */
+      if (res && res.autoX > 0 && !clearAutoX) {
+        showConfirmModal('他其實是改名？',
+          '「' + newName + '」現在有 ' + res.autoX + ' 筆 X 是系統自動補的 —— ' +
+          '他被當成新入幫的人加進名單，所以加入前的每一場都先記了 X，' +
+          '那不是真的缺席。\n\n' +
+          '按「確定」會：\n' +
+          '1. 清掉那 ' + res.autoX + ' 筆系統自動補的 X\n' +
+          '2. 把「' + oldName + '」的出勤、排表、影片整批接到「' + newName + '」名下\n' +
+          '3. 「' + oldName + '」這個名字消失，只留曾用名對照\n\n' +
+          '人工點過的 X 不會被動到，只清系統自己補的那些。',
+          function () { retry(merge, true); });
+        return;
+      }
+
+      var msg = (res && res.message) ? res.message : '未知錯誤';
+
+      // 全部都是重複登記 → 問一次要不要直接合併
+      if (res && res.canMerge && (res.mergeable || []).length) {
+        showConfirmModal('要合併嗎？',
+          '「' + newName + '」在這幾個地方已經有一樣的紀錄了：\n' +
+          renameConflictLines_(res.mergeable) +
+          '\n\n兩邊內容完全一樣，是同一件事登記了兩次。\n' +
+          '按「確定」會刪掉「' + oldName + '」那一份重複的，再把其餘紀錄改到「' +
+          newName + '」名下。\n刪掉之後救不回來。',
+          function () { retry(true, clearAutoX); });
+        return;
+      }
+
+      // 有內容不一樣的，不能自動決定留哪個
+      var blocking = (res && res.blocking) || [];
+      if (blocking.length) {
+        msg += '\n\n內容不一樣、要你自己決定的：\n' + renameConflictLines_(blocking);
+        if ((res.mergeable || []).length) {
+          msg += '\n\n內容一樣、可以直接合併的：\n' + renameConflictLines_(res.mergeable);
+        }
+        /* 兩邊都在名單上是特例：名字對照只列「有紀錄、但名單上找不到」的名字，
+           這種情況它一個都不會列，把人指過去等於指到空頁。 */
+        msg += blocking.some(function (c) { return c.type === '名單'; })
+          ? '\n\n「' + newName + '」現在也在名單上 —— 名單上同時有這兩個人，' +
+            '系統不會自己決定留哪一個（名字對照也不會列他們，那頁只列不在名單上的名字）。' +
+            '請先把其中一個從名單移掉，再回來改名。'
+          : '\n\n請先到出勤系統／影片清冊／審核申請把不一樣的那幾筆處理掉，再回來改名。';
+      } else if (res && res.conflicts && res.conflicts.length) {
+        msg += '\n\n衝突的地方：\n' + renameConflictLines_(res.conflicts);
+      }
+      showAlertModal(prefix + msg);
+    }
+
     /* merge = true 只會在使用者看過衝突清單、確認全部都是重複登記之後才送。
        後端自己會再檢查一次，只要有一筆兩邊內容不一樣就還是不做。 */
     function doRenamePlayer_(oldName, newName, merge, clearAutoX) {
       google.script.run.withSuccessHandler(function (res) {
         if (!res || !res.success) {
-          // 同一場戰鬥裡兩個名字都在場 —— 那是兩個人，怎麼樣都不能改
-          if (res && res.sameBattle && res.sameBattle.length) {
-            showAlertModal('不能改名\n\n' + res.message + '\n\n同時出現在：\n' +
-              res.sameBattle.map(function (b) { return '・' + b; }).join('\n') +
-              '\n\n同一場戰鬥裡兩個人都在場，不可能是同一個人改名。' +
-              '如果「' + oldName + '」只是被移出名單，請到「管理名單」把他加回去。');
-            return;
-          }
-
-          /* 新名字那一整排 X 是系統自己補的 —— 他被當成新人加進名單，所以
-             加入前的每一場都先記了 X，不是真的缺席（見 0032）。先問一次，
-             清掉之後舊名字的真紀錄才接得過去，不用人一格一格去改。 */
-          if (res && res.autoX > 0 && !clearAutoX) {
-            showConfirmModal('他其實是改名？',
-              '「' + newName + '」現在有 ' + res.autoX + ' 筆 X 是系統自動補的 —— ' +
-              '他被當成新入幫的人加進名單，所以加入前的每一場都先記了 X，' +
-              '那不是真的缺席。\n\n' +
-              '按「確定」會：\n' +
-              '1. 清掉那 ' + res.autoX + ' 筆系統自動補的 X\n' +
-              '2. 把「' + oldName + '」的出勤、排表、影片整批接到「' + newName + '」名下\n' +
-              '3. 「' + oldName + '」這個名字消失，只留曾用名對照\n\n' +
-              '人工點過的 X 不會被動到，只清系統自己補的那些。',
-              function () { doRenamePlayer_(oldName, newName, merge, true); });
-            return;
-          }
-
-          var msg = (res && res.message) ? res.message : '未知錯誤';
-
-          // 全部都是重複登記 → 問一次要不要直接合併
-          if (res && res.canMerge && (res.mergeable || []).length) {
-            showConfirmModal('要合併嗎？',
-              '「' + newName + '」在這幾個地方已經有一樣的紀錄了：\n' +
-              renameConflictLines_(res.mergeable) +
-              '\n\n兩邊內容完全一樣，是同一件事登記了兩次。\n' +
-              '按「確定」會刪掉「' + oldName + '」那一份重複的，再把其餘紀錄改到「' +
-              newName + '」名下。\n刪掉之後救不回來。',
-              function () { doRenamePlayer_(oldName, newName, true, clearAutoX); });
-            return;
-          }
-
-          // 有內容不一樣的，不能自動決定留哪個
-          if (res && (res.blocking || []).length) {
-            msg += '\n\n內容不一樣、要你自己決定的：\n' + renameConflictLines_(res.blocking);
-            if ((res.mergeable || []).length) {
-              msg += '\n\n內容一樣、可以直接合併的：\n' + renameConflictLines_(res.mergeable);
-            }
-            msg += '\n\n請先到出勤系統／影片清冊／審核申請把不一樣的那幾筆處理掉，再回來改名。';
-          } else if (res && res.conflicts && res.conflicts.length) {
-            msg += '\n\n衝突的地方：\n' + renameConflictLines_(res.conflicts);
-          }
-          showAlertModal('改名失敗：' + msg);
+          handleRenameFailure_(res, oldName, newName, merge, clearAutoX,
+            function (m, c) { doRenamePlayer_(oldName, newName, m, c); },
+            '改名失敗：');
           return;
         }
 
@@ -10068,22 +10094,23 @@
     /* 先改名、改成功了才存名單。
        順序很重要：rename_player 會把名單那一行的名字一起改掉，所以改完之後
        後端看到的「這次新加的人」就不含這個名字了，也就不會再補 X。 */
-    function renameThenSave_(oldName, newName, force) {
+    function renameThenSave_(oldName, newName, force, merge, clearAutoX) {
       google.script.run.withSuccessHandler(function (res) {
         if (!res || !res.success) {
-          var msg = (res && res.message) ? res.message : '未知錯誤';
-          showAlertModal('改名沒有成功，名單也還沒存：\n\n' + msg +
-            '\n\n請先到「名字對照」把衝突處理掉，再回來儲存名單。');
+          handleRenameFailure_(res, oldName, newName, merge, clearAutoX,
+            function (m, c) { renameThenSave_(oldName, newName, force, m, c); },
+            '改名沒有成功，名單也還沒存：\n\n');
           return;
         }
         memberRenameNote = '\n\n已把「' + oldName + '」改名為「' + newName + '」：' +
           '出勤 ' + res.attendance + ' 筆、排表 ' + res.slots + ' 筆、影片 ' + res.videos +
           ' 筆接過去了，戰績 ' + res.battles + ' 筆改用曾用名對照。' +
+          (res.merged ? '另外有 ' + res.merged + ' 筆兩邊重複的已經合併掉。' : '') +
           '「' + oldName + '」這個名字已經不存在。';
         saveMemberListData(force, true);
       }).withFailureHandler(function (err) {
         showAlertModal('改名失敗，名單也還沒存：' + err.message);
-      }).renamePlayer(oldName, newName, currentAccessRoleName, false, false);
+      }).renamePlayer(oldName, newName, currentAccessRoleName, !!merge, !!clearAutoX);
     }
 
     function saveMemberListData(force, renameOk) {
