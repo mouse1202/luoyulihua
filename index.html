@@ -8296,9 +8296,19 @@
     var LOT_CDN_THREE = 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js';
     var LOT_CDN_CANNON = 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 
-    /* 機台裡最多擺幾顆球。超過就不跑動畫，直接抽 ——
-       幾百顆球的物理模擬在手機上會卡成幻燈片，演不出排場反而更難看。 */
-    var LOT_MAX_BALLS = 420;
+    /* 機台裡最多實際擺幾顆球。超過的不是不抽，是把畫面上的球等比例縮掉
+       （見 lotShownBalls_）—— 抽獎永遠用完整的球池。
+
+       數字是實測來的，不是估的。在開發機上攪拌中量 world.step：
+         300 顆 165fps／4.5ms　　500 顆 102fps／8.7ms
+         800 顆  54fps／17.3ms　1100 顆  33fps／29.1ms
+       1200 大約是 30fps，看得出在動的下限。手機的 CPU 大概是三到五分之一，
+       所以另外給 400。 */
+    function lotMaxBalls_() {
+      var small = (window.innerWidth || 1024) < 760;
+      var weak = (navigator.hardwareConcurrency || 8) <= 4;
+      return (small || weak) ? 400 : 1200;
+    }
 
     var lotSel = {
       squads: [], types: ['幫戰'], months: [], labels: {},
@@ -8409,6 +8419,33 @@
       // 顏色按排序後的名次給，同一個池子裡每個人固定一個色
       rows.forEach(function (r, i) { r.color = lotColor_(i, rows.length); });
       return { rows: rows, total: total, entrants: entrants };
+    }
+
+    /* 機台裡要擺哪些球。沒超過上限就是原封不動的那一袋；
+       超過的話每個人照同一個比例縮，但只要他有球就至少留一顆 ——
+       不然球少的人會從畫面上整個消失，看起來像沒被算進去。
+
+       「至少留一顆」會讓總數稍微超過上限：最多超出「有球的人數」那麼多顆。
+       幫裡八十幾個人，1200 的上限頂多變成 1290 上下，照樣跑得動；
+       除非有一天人數比上限還多，不然不用管。
+
+       縮的只是「畫面上的球」。抽獎抽的永遠是完整的 full，比例一模一樣。 */
+    function lotShownBalls_(full) {
+      var cap = lotMaxBalls_();
+      if (full.length <= cap) return { shown: full, scaled: false };
+      var byOwner = {}, order = [];
+      full.forEach(function (b) {
+        if (!byOwner[b.owner]) { byOwner[b.owner] = { n: 0, color: b.color }; order.push(b.owner); }
+        byOwner[b.owner].n++;
+      });
+      var ratio = cap / full.length;
+      var shown = [];
+      order.forEach(function (name) {
+        var o = byOwner[name];
+        var k = Math.max(1, Math.round(o.n * ratio));
+        for (var i = 0; i < k; i++) shown.push({ owner: name, color: o.color });
+      });
+      return { shown: shown, scaled: true };
     }
 
     /* 球的顏色。用黃金角繞色相環，相鄰的人不會撞色；
@@ -8577,7 +8614,8 @@
     function lotPoolHtml_() {
       var p = lotPool_();
       var zero = p.rows.length - p.entrants;
-      var over = p.total > LOT_MAX_BALLS;
+      var cap = lotMaxBalls_();
+      var over = p.total > cap;
       return '<div class="lot-pool">' +
         '<div class="lot-pool-head"><span>球池</span>' +
           '<small>' + p.entrants + ' 人有球，共 ' + p.total + ' 顆' +
@@ -8599,7 +8637,10 @@
           '扣到負分的人算 0 顆：不會被踢出清單，但抽不到他。<br>' +
           '中獎的人是用瀏覽器的密碼學亂數（crypto）按球數加權抽的，' +
           '不是讓球自己滾出來 —— 物理模擬的球會偏，球在滾的那幾秒只是給人看的。' +
-          (over ? '<br><b>球超過 ' + LOT_MAX_BALLS + ' 顆，不跑動畫，直接出結果。</b>' : '') +
+          (over ? '<br><b>球有 ' + p.total + ' 顆，機台裡放不下那麼多，' +
+                  '畫面上會等比例縮到 ' + cap + ' 顆左右。</b>' +
+                  '各人的比例不變，抽獎也還是照完整的 ' + p.total + ' 顆抽 —— ' +
+                  '縮的只是看得到的球。' : '') +
         '</div>' +
       '</div>';
     }
@@ -8989,23 +9030,28 @@
       lotBusy = true;
       lotUpdateGoButton_();
 
-      // 球太多：物理跑不動，直接出結果（球池那邊已經先講過了）
-      if (balls.length > LOT_MAX_BALLS) { finish(); return; }
-
       var loading = document.getElementById('lot-loading');
       if (loading) loading.textContent = '載入 3D 機台…';
 
       lotLoadLibs_().then(function (libs) {
         if (loading) loading.style.display = 'none';
-        var m = lotBuildMachine_(libs, balls);
-        if (!m) { finish(); return; }
+        /* 機台裡擺的可能是等比例縮過的球（球太多的時候）。
+           抽獎已經在上面用完整的球池抽完了，這裡只要找一顆屬於中獎者的球
+           讓它升起來就好 —— 他一定有球（抽得到就代表有），所以一定找得到。 */
+        var view = lotShownBalls_(balls);
+        var showIdx = -1;
+        for (var vi = 0; vi < view.shown.length; vi++) {
+          if (view.shown[vi].owner === winner) { showIdx = vi; break; }
+        }
+        var m = lotBuildMachine_(libs, view.shown);
+        if (!m || showIdx < 0) { finish(); return; }
         m.stir = 2.6;                       // 攪拌幾秒
         setTimeout(function () {
           var mm = lotMachine;
           if (!mm) { finish(); return; }
           // 中獎那一顆從球堆裡升起來
-          var bd = mm.bodies[pick];
-          mm.winner = pick;
+          var bd = mm.bodies[showIdx];
+          mm.winner = showIdx;
           mm.winnerMesh.material.color.set(balls[pick].color);
           mm.winnerMesh.position.set(bd.position.x, bd.position.y, bd.position.z);
           mm.winnerMesh.visible = true;
