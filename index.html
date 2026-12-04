@@ -2630,6 +2630,91 @@
       .bt-cmp-head { font-size: 12px; }
     }
 
+    /* ── 抽獎 ──
+       左邊的篩選欄直接用出勤率那一套 class，不另外做一份：
+       兩頁問的是同一件事（哪些場次、哪些人），長得一樣才不會搞混。 */
+    .lot-stage {
+      position: relative; border: 1px solid #6B1023; border-radius: 10px;
+      background: rgba(0, 0, 0, 0.3); overflow: hidden; margin-bottom: 12px;
+    }
+    .lot-machine { width: 100%; height: 420px; display: block; }
+    .lot-machine canvas { display: block; width: 100%; height: 100%; }
+    .lot-loading {
+      position: absolute; inset: 0; display: flex; align-items: center;
+      justify-content: center; color: #E8C9A0; font-size: 15px; text-align: center;
+      padding: 20px; line-height: 1.7;
+    }
+    /* 中獎者：壓在機台上面，不佔版面高度，不然一抽完整頁會跳一下 */
+    /* 中獎者壓在畫面下緣：機台底座以下本來就是空的，
+       放上面會跟升起來的那顆球疊在一起。
+       襯一層往上淡出的暗色，金字落在底座的紅色上也讀得清楚。 */
+    .lot-win {
+      position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 0 12px;
+      text-align: center; pointer-events: none; opacity: 0; transition: opacity .4s;
+      background: linear-gradient(to top, rgba(8, 2, 5, .92) 55%, rgba(8, 2, 5, 0));
+    }
+    .lot-win.on { opacity: 1; }
+    .lot-win-label { font-size: 13px; color: #E8C9A0; letter-spacing: 2px; }
+    .lot-win-name {
+      font-size: 34px; font-weight: 800; color: #FFD98A;
+      text-shadow: 0 2px 14px rgba(0, 0, 0, .9); line-height: 1.25;
+      word-break: break-all; padding: 0 16px;
+    }
+    .lot-win-odds { font-size: 13px; color: #D8B08C; }
+    .lot-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .lot-go {
+      padding: 11px 30px; font-size: 17px; font-weight: 700; cursor: pointer;
+      border: 1px solid #C8A165; border-radius: 8px; color: #1A0C10;
+      background: linear-gradient(135deg, #E8C98A, #C8984A);
+    }
+    .lot-go:disabled { opacity: .45; cursor: not-allowed; }
+    .lot-reset {
+      padding: 10px 18px; font-size: 14px; cursor: pointer; color: #E8C9A0;
+      border: 1px solid #6B1023; border-radius: 8px; background: rgba(0, 0, 0, .3);
+    }
+    .lot-actions-note { font-size: 12.5px; color: #B38B6D; }
+    .lot-pool {
+      border: 1px solid #6B1023; border-radius: 8px;
+      background: rgba(0, 0, 0, .25); padding: 10px 12px;
+    }
+    .lot-pool-head {
+      display: flex; justify-content: space-between; align-items: baseline;
+      gap: 10px; flex-wrap: wrap; margin-bottom: 8px;
+      font-size: 13px; color: #E8C9A0; font-weight: 700;
+    }
+    .lot-pool-head small { font-weight: 400; color: #B38B6D; }
+    .lot-list {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+      gap: 4px 10px; max-height: 300px; overflow: auto;
+    }
+    .lot-row {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 13px; color: #F0DCC0; padding: 2px 0;
+    }
+    .lot-row.zero { color: #7E6A5C; }
+    .lot-dot { width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; }
+    .lot-row.zero .lot-dot { opacity: .3; }
+    .lot-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lot-row-balls { font-variant-numeric: tabular-nums; color: #FFD98A; }
+    .lot-row.zero .lot-row-balls { color: #7E6A5C; }
+    .lot-note {
+      margin-top: 10px; font-size: 12.5px; color: #B38B6D; line-height: 1.85;
+    }
+    .lot-note b { color: #E8C9A0; }
+    .lot-log-row {
+      display: grid; grid-template-columns: 148px 1fr; gap: 4px 12px;
+      border-bottom: 1px solid rgba(107, 16, 35, .5); padding: 8px 2px; font-size: 13px;
+    }
+    .lot-log-time { color: #B38B6D; font-variant-numeric: tabular-nums; }
+    .lot-log-main { color: #F0DCC0; line-height: 1.7; }
+    .lot-log-main b { color: #FFD98A; }
+    .lot-log-sub { color: #9D7A62; font-size: 12px; }
+    @media (max-width: 760px) {
+      .lot-machine { height: 320px; }
+      .lot-win-name { font-size: 26px; }
+      .lot-log-row { grid-template-columns: 1fr; }
+    }
+
     /* ── 後台「操作記錄」列表 ── */
     .activity-log-list {
       display: flex;
@@ -2943,7 +3028,7 @@
 <script>
 (function () {
   var API = 'https://ggjdradkqlsncilqkovd.supabase.co/functions/v1/lylhapi';
-  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getClubList','saveClubList','getCommanderList','saveCommanderList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceStats','setDateLabelType','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','getRosterActivityLog','saveRoster','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog','saveBattle','listBattles','getBattle','deleteBattle','getBattleAggregate','updateBattle','getBattleHistory','getPlayerTrend','getUnmatchedNames','renamePlayer','getPlayerAliases','deletePlayerAlias','markPlayerLeft','unmarkPlayerLeft','getPlayerLeftPreview','nameInUse','submitRenameRequest','getMyRenameRequest','cancelRenameRequest','listRenameRequests','approveRenameRequest','rejectRenameRequest','getPermissions','savePermissions'];
+  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getClubList','saveClubList','getCommanderList','saveCommanderList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceStats','setDateLabelType','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','getRosterActivityLog','saveRoster','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog','saveBattle','listBattles','getBattle','deleteBattle','getBattleAggregate','updateBattle','getBattleHistory','getPlayerTrend','getUnmatchedNames','renamePlayer','getPlayerAliases','deletePlayerAlias','markPlayerLeft','unmarkPlayerLeft','getPlayerLeftPreview','nameInUse','submitRenameRequest','getMyRenameRequest','cancelRenameRequest','listRenameRequests','approveRenameRequest','rejectRenameRequest','getPermissions','savePermissions','saveLotteryDraw','getLotteryLog'];
 
   // 排表匯出的職業底色。存的是不含 # 的六碼，argb() 會補上 FF。
   // 都是淺色系，配預設的黑字才看得清楚。
@@ -3152,6 +3237,9 @@
         <button class="nav-btn" data-perm="bat_view" onclick="openBattleView()">戰績</button>
       </div>
       <div class="btn-row">
+        <button class="nav-btn" data-perm="lot_view" onclick="gotoLotteryView()">抽獎</button>
+      </div>
+      <div class="btn-row">
         <button class="nav-btn" onclick="logoutAccessGate()">登出</button>
       </div>
     </div>
@@ -3205,6 +3293,24 @@
         </div>
         <div class="roster-body">
           <div id="st-body"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 抽獎 -->
+    <div class="view hidden" id="lottery-view">
+      <div class="roster-section">
+        <div class="roster-header">
+          <span class="roster-title">抽獎</span>
+          <div class="roster-header-actions">
+            <button type="button" class="roster-back-btn" data-perm="lot_log"
+                    onclick="toggleLotteryLog()">抽獎紀錄</button>
+            <button type="button" class="roster-back-btn" onclick="loadLotteryData()">🔄 重新讀取</button>
+            <button type="button" class="roster-back-btn" onclick="closeLotteryView()">回首頁</button>
+          </div>
+        </div>
+        <div class="roster-body">
+          <div id="lot-body"></div>
         </div>
       </div>
     </div>
@@ -3974,7 +4080,8 @@
       name_view: 'a', name_rename: 'a', name_left: 'a', name_alias_del: 'a',
       log_view: 'a',
       nav_roster: 'a', nav_member: 'a', nav_access: 'a',
-      nav_log: 'a', nav_name: 'a', nav_stats: 'ac'
+      nav_log: 'a', nav_name: 'a', nav_stats: 'ac',
+      lot_view: 'ac', lot_draw: 'a', lot_log: 'ac'
     };
 
     function permRow_(key) {
@@ -4054,7 +4161,7 @@
        要同時滿足兩件事才顯示：身分是「管理」、而且現在不在下面這幾頁。
        排表工具跟戰績會用到整個視窗寬度，左邊那一條會直接壓在表格上；
        首頁是底圖的主視覺，不要有東西掛在旁邊。 */
-    var SIDE_NAV_OFF_VIEWS = ['main-view', 'roster-view', 'battle-view', 'stats-view'];
+    var SIDE_NAV_OFF_VIEWS = ['main-view', 'roster-view', 'battle-view', 'stats-view', 'lottery-view'];
     var sideNavViewId = 'main-view';
 
     function updateSideNav(viewId) {
@@ -4176,7 +4283,7 @@
     }
 
     // 所有可切換的畫面，以及各畫面是否要用「一頁寬」樣式
-    var ALL_VIEW_IDS = ['main-view', 'password-view', 'roster-view', 'attendance-view', 'member-view', 'access-admin-view', 'activity-log-view', 'video-view', 'video-roster-view', 'battle-view', 'name-check-view', 'stats-view'];
+    var ALL_VIEW_IDS = ['main-view', 'password-view', 'roster-view', 'attendance-view', 'member-view', 'access-admin-view', 'activity-log-view', 'video-view', 'video-roster-view', 'battle-view', 'name-check-view', 'stats-view', 'lottery-view'];
     var VIEW_WIDE = {
       'main-view': false,
       'roster-view': true,
@@ -4184,7 +4291,8 @@
       'member-view': false,
       'access-admin-view': false,
       'activity-log-view': false,
-      'battle-view': true
+      'battle-view': true,
+      'lottery-view': true
     };
 
     // 切換畫面要跟 .view 的 opacity transition（0.25s）搭配：
@@ -8165,6 +8273,771 @@
       }).withFailureHandler(function (err) {
         showAlertModal('改不動：' + (err && err.message ? err.message : '未知錯誤'));
       }).setDateLabelType(label, type, currentAccessName, currentAccessRoleName);
+    }
+
+    /* ── 抽獎 ──────────────────────────────────────────────
+       球數＝出勤的分數，一分一顆。分數不另外算一套：直接用出勤率那一頁
+       的 statsCount_，所以兩頁的數字永遠對得起來 —— 有人拿抽獎的球數去跟
+       出勤率對帳，對不上就是災難。
+
+       資料也共用同一份 statsData（同一支 getAttendanceStats）。
+       共用的只有「資料」，勾選狀態各留各的（lotSel／statsSel）：
+       在抽獎頁改篩選不會把出勤率那頁的勾選弄亂。
+
+       誰中獎是 crypto.getRandomValues 決定的，不是物理決定的。這點很重要，
+       而且頁面上有寫出來：
+         一、物理引擎的球會偏 —— 靠近出口的、堆在上層的機率本來就不一樣，
+             看起來公平而已。拿它決定誰中獎是假公平。
+         二、程式要知道結果才寫得進紀錄。讓球自己滾出來的話，中獎的是誰
+             只有看畫面的人知道，寫不進資料庫、事後查不到。
+       所以：先抽，再演。球在滾的那三秒是給人看的，結果在按下去那一刻
+       就定了。 */
+
+    var LOT_CDN_THREE = 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js';
+    var LOT_CDN_CANNON = 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
+
+    /* 機台裡最多擺幾顆球。超過就不跑動畫，直接抽 ——
+       幾百顆球的物理模擬在手機上會卡成幻燈片，演不出排場反而更難看。 */
+    var LOT_MAX_BALLS = 420;
+
+    var lotSel = {
+      squads: [], types: ['幫戰'], months: [], labels: {},
+      scoreKind: 'total'           // total＝總分（出勤＋影片＋指揮）／score＝只看出勤分
+    };
+    var lotSkeletonDone = false;
+    var lotBusy = false;
+    var lotLogOpen = false;
+    var lotLogRows = null;
+
+    function gotoLotteryView() {
+      adminNavFrom = currentViewId();
+      openPasswordGate(openLotteryView, adminNavFrom, true, null, 'lot_view');
+    }
+
+    function openLotteryView() {
+      showView('lottery-view');
+      lotBuildSkeleton_();
+      // 出勤率那頁已經載過就不重載，省一趟
+      if (statsData) { lotAutoPickLabels_(); renderLotteryPanel(); }
+      else loadLotteryData();
+    }
+
+    function closeLotteryView() {
+      lotDisposeMachine_();
+      showView('main-view');
+    }
+
+    function loadLotteryData() {
+      lotBuildSkeleton_();
+      var side = document.getElementById('lot-side');
+      if (side) side.innerHTML = '<div class="st-empty">讀取中…</div>';
+      if (!(window.google && google.script && google.script.run)) {
+        if (side) side.innerHTML = '<div class="st-empty">本機預覽模式，未連接後端</div>';
+        return;
+      }
+      google.script.run.withSuccessHandler(function (r) {
+        statsData = r || { labels: [], members: [] };
+        statsData.labels = statsData.labels || [];
+        statsData.members = statsData.members || [];
+        statsData.outsiders = statsData.outsiders || [];
+        lotAutoPickLabels_();
+        renderLotteryPanel();
+      }).withFailureHandler(function (err) {
+        /* 這支 API 在後端綁的是 nav_stats，不是 lot_view。
+           只開 lot_view 沒開 nav_stats 的話就會掉到這裡，講清楚是哪裡卡住，
+           不然畫面上只會是一片空白，沒人知道要去改什麼。 */
+        if (side) {
+          side.innerHTML = '<div class="st-empty">讀取失敗：' +
+            escapeBattleHtml(err.message) +
+            '<br><br>抽獎的球數是跟出勤率同一支 API 拿的，所以除了「進入抽獎頁」，' +
+            '還要有「出勤率」那一項權限才讀得到。</div>';
+        }
+      }).getAttendanceStats();
+    }
+
+    // 預設勾哪些場次：類型跟月份對得上、而且已經打完的（跟出勤率同一個規則）
+    function lotAutoPickLabels_() {
+      lotSel.labels = {};
+      (statsData ? statsData.labels : []).forEach(function (L) {
+        if (!L.past) return;
+        if (!lotMatchesFilters_(L)) return;
+        lotSel.labels[L.label] = true;
+      });
+    }
+
+    function lotMatchesFilters_(L) {
+      var t = statsTypeOf_(L);
+      if (lotSel.types.length && lotSel.types.indexOf(t) < 0) return false;
+      if (lotSel.months.length && lotSel.months.indexOf(statsMonthOf_(L.label)) < 0) return false;
+      return true;
+    }
+
+    function lotSelectedIdx_() {
+      var out = [];
+      statsData.labels.forEach(function (L, i) {
+        if (lotSel.labels[L.label] && !statsNoAttendance_(L)) out.push(i);
+      });
+      return out;
+    }
+    function lotSelectedVideoIdx_() {
+      var out = [];
+      statsData.labels.forEach(function (L, i) { if (lotSel.labels[L.label]) out.push(i); });
+      return out;
+    }
+
+    /* 球池。負分（黃牌扣到負的）當 0 顆 —— 不是把人踢掉，他還是列在清單上，
+       只是沒有球，抽不到他。灰掉比消失好：人會去找「我怎麼不見了」。 */
+    function lotPool_() {
+      if (!statsData) return { rows: [], total: 0, entrants: 0 };
+      var idx = lotSelectedIdx_();
+      var vidx = lotSelectedVideoIdx_();
+      var rows = [], total = 0, entrants = 0;
+      statsData.members.forEach(function (m) {
+        var squad = m.squad || SQUAD_DEFAULT;
+        if (lotSel.squads.length && lotSel.squads.indexOf(squad) < 0) return;
+        var c = statsCount_(m, idx, vidx);
+        var raw = (lotSel.scoreKind === 'score') ? c.score : c.total;
+        var balls = Math.max(0, raw);
+        rows.push({ name: m.name, squad: squad, balls: balls, raw: raw });
+        total += balls;
+        if (balls > 0) entrants++;
+      });
+      rows.sort(function (a, b) {
+        if (b.balls !== a.balls) return b.balls - a.balls;
+        return a.name.localeCompare(b.name, 'zh-Hant');
+      });
+      // 顏色按排序後的名次給，同一個池子裡每個人固定一個色
+      rows.forEach(function (r, i) { r.color = lotColor_(i, rows.length); });
+      return { rows: rows, total: total, entrants: entrants };
+    }
+
+    /* 球的顏色。用黃金角繞色相環，相鄰的人不會撞色；
+       亮度壓在中段，配白字跟配深背景都看得見。 */
+    function lotColor_(i, n) {
+      var hue = (i * 137.508) % 360;
+      var light = 52 + (i % 3) * 7;
+      return 'hsl(' + hue.toFixed(1) + ',' + (62 + (i % 2) * 12) + '%,' + light + '%)';
+    }
+
+    // 這一次是在什麼範圍裡抽的，寫進紀錄用的那一句
+    function lotPoolDesc_() {
+      var labels = Object.keys(lotSel.labels);
+      var parts = [];
+      parts.push(lotSel.scoreKind === 'score' ? '出勤分' : '總分');
+      parts.push(lotSel.squads.length ? lotSel.squads.join('／') : '全部身分組');
+      parts.push(lotSel.months.length
+        ? lotSel.months.map(function (m) { return m ? m + '月' : '看不出月份'; }).join('、')
+        : '全部月份');
+      parts.push(lotSel.types.length ? lotSel.types.join('、') : '全部類型');
+      parts.push(labels.length + ' 場：' + labels.join('、'));
+      return parts.join('｜');
+    }
+
+    function lotBuildSkeleton_() {
+      if (lotSkeletonDone) return;
+      var box = document.getElementById('lot-body');
+      if (!box) return;
+      /* 機台是一塊獨立的 DOM，重畫篩選欄的時候不能碰到它 ——
+         innerHTML 一蓋下去 WebGL 的 canvas 就沒了，球會整個消失。
+         所以骨架只建一次，之後只換 #lot-side 跟 #lot-pool 的內容。 */
+      box.innerHTML =
+        '<div class="st-main">' +
+          '<div class="st-side" id="lot-side"></div>' +
+          '<div class="st-right">' +
+            '<div class="lot-stage">' +
+              '<div class="lot-machine" id="lot-machine"></div>' +
+              '<div class="lot-loading" id="lot-loading">按「開始抽獎」才會載入 3D 機台（約 220 KB），' +
+                '不按就不會下載。</div>' +
+              '<div class="lot-win" id="lot-win"></div>' +
+            '</div>' +
+            '<div class="lot-actions">' +
+              '<button type="button" class="lot-go" id="lot-go" data-perm="lot_draw" ' +
+                'onclick="lotteryDraw()">開始抽獎</button>' +
+              '<button type="button" class="lot-reset" onclick="lotteryReset()">重置機台</button>' +
+              '<span class="lot-actions-note" id="lot-go-note"></span>' +
+            '</div>' +
+            '<div id="lot-pool"></div>' +
+          '</div>' +
+        '</div>';
+      lotSkeletonDone = true;
+      applyAccessCategoryUI();
+    }
+
+    function renderLotteryPanel() {
+      if (lotLogOpen) { renderLotteryLog_(); return; }
+      var side = document.getElementById('lot-side');
+      var pool = document.getElementById('lot-pool');
+      if (!side || !pool || !statsData) return;
+      side.innerHTML = lotFiltersHtml_();
+      pool.innerHTML = lotPoolHtml_();
+      lotUpdateGoButton_();
+    }
+
+    function lotPickSquad(q) { statsToggle_(lotSel.squads, q); renderLotteryPanel(); }
+    function lotPickType(t) { statsToggle_(lotSel.types, t); lotAutoPickLabels_(); renderLotteryPanel(); }
+    function lotPickMonth(m) { statsToggle_(lotSel.months, m); lotAutoPickLabels_(); renderLotteryPanel(); }
+    function lotPickLabel(i) {
+      var L = statsData.labels[i];
+      if (!L) return;
+      if (lotSel.labels[L.label]) delete lotSel.labels[L.label];
+      else lotSel.labels[L.label] = true;
+      renderLotteryPanel();
+    }
+    function lotAllLabels(on) {
+      statsData.labels.forEach(function (L) {
+        if (!lotMatchesFilters_(L)) return;
+        if (on && L.past) lotSel.labels[L.label] = true;
+        if (!on) delete lotSel.labels[L.label];
+      });
+      renderLotteryPanel();
+    }
+    function lotPickScoreKind(k) { lotSel.scoreKind = k; renderLotteryPanel(); }
+
+    function lotFiltersHtml_() {
+      var squadCount = {};
+      statsData.members.forEach(function (m) {
+        var q = m.squad || SQUAD_DEFAULT;
+        squadCount[q] = (squadCount[q] || 0) + 1;
+      });
+
+      var html = '';
+
+      html += '<div class="st-box"><div class="st-box-title">身分群組<small>' +
+        (lotSel.squads.length ? '已選 ' + lotSel.squads.length + ' 組' : '全部') +
+        '</small></div><div class="st-chips">' +
+        SQUAD_OPTIONS.map(function (q) {
+          return statsChip_(lotSel.squads.indexOf(q) >= 0,
+            'lotPickSquad(' + statsArg_(q) + ')', q, squadCount[q] || 0);
+        }).join('') + '</div></div>';
+
+      var typeCount = {};
+      statsData.labels.forEach(function (L) {
+        var t = statsTypeOf_(L);
+        typeCount[t] = (typeCount[t] || 0) + 1;
+      });
+      var typeList = STATS_EVENT_TYPES.slice();
+      if (typeCount[STATS_UNCLASSIFIED]) typeList.push(STATS_UNCLASSIFIED);
+      html += '<div class="st-box"><div class="st-box-title">比賽類型<small>' +
+        (lotSel.types.length ? '已選 ' + lotSel.types.length + ' 類' : '全部') +
+        '</small></div><div class="st-chips">' +
+        typeList.map(function (t) {
+          return statsChip_(lotSel.types.indexOf(t) >= 0,
+            'lotPickType(' + statsArg_(t) + ')', t, typeCount[t] || 0);
+        }).join('') + '</div></div>';
+
+      var months = [];
+      statsData.labels.forEach(function (L) {
+        var m = statsMonthOf_(L.label);
+        if (months.indexOf(m) < 0) months.push(m);
+      });
+      months.sort(function (a, b) { return a - b; });
+      html += '<div class="st-box"><div class="st-box-title">月份<small>' +
+        (lotSel.months.length ? '已選 ' + lotSel.months.length + ' 個' : '全部') +
+        '</small></div><div class="st-chips">' +
+        months.map(function (m) {
+          return statsChip_(lotSel.months.indexOf(m) >= 0,
+            'lotPickMonth(' + m + ')', m ? m + ' 月' : '看不出月份');
+        }).join('') + '</div></div>';
+
+      var visible = [];
+      statsData.labels.forEach(function (L, i) { if (lotMatchesFilters_(L)) visible.push(i); });
+      var chosen = lotSelectedVideoIdx_();
+      html += '<div class="st-box"><div class="st-box-title">比賽場次<small>已選 ' +
+        chosen.length + ' / ' + visible.length + '</small></div>' +
+        '<div class="st-chips" style="margin-bottom:6px;gap:10px">' +
+          '<button type="button" class="st-mini" onclick="lotAllLabels(true)">全選（只選打完的）</button>' +
+          '<button type="button" class="st-mini" onclick="lotAllLabels(false)">全不選</button>' +
+        '</div><div class="st-ses">' +
+        (visible.length ? visible.map(function (i) {
+          var L = statsData.labels[i];
+          var on = !!lotSel.labels[L.label];
+          var tag = statsNoAttendance_(L) ? '只算影片'
+                  : (L.past ? (L.recorded ? L.recorded + ' 筆' : '沒人登記') : '還沒打');
+          return '<label class="' + (L.past ? '' : 'st-future') + '">' +
+            '<input type="checkbox"' + (on ? ' checked' : '') + ' onchange="lotPickLabel(' + i + ')">' +
+            '<span>' + escapeBattleHtml(L.label) + '</span>' +
+            '<span class="st-ses-tag">' + tag + '</span>' +
+          '</label>';
+        }).join('') : '<div class="st-bar-note">這些篩選條件下沒有場次</div>') +
+        '</div></div>';
+
+      html += '<div class="st-box"><div class="st-box-title">球數看哪個分數</div>' +
+        '<div class="st-chips">' +
+        statsChip_(lotSel.scoreKind === 'total', "lotPickScoreKind('total')", '總分') +
+        statsChip_(lotSel.scoreKind === 'score', "lotPickScoreKind('score')", '只看出勤分') +
+        '</div><div class="st-bar-note" style="margin-top:6px">' +
+        (lotSel.scoreKind === 'total'
+          ? '總分 ＝ 出勤分 ＋ 影片分 ＋ 指揮分'
+          : '出勤分 ＝ 出勤 ×(+1) ＋ 黃牌 ×(-1)') +
+        '，跟出勤率那一頁同一個算法。</div></div>';
+
+      return html;
+    }
+
+    function lotPoolHtml_() {
+      var p = lotPool_();
+      var zero = p.rows.length - p.entrants;
+      var over = p.total > LOT_MAX_BALLS;
+      return '<div class="lot-pool">' +
+        '<div class="lot-pool-head"><span>球池</span>' +
+          '<small>' + p.entrants + ' 人有球，共 ' + p.total + ' 顆' +
+          (zero ? '（另有 ' + zero + ' 人 0 顆，抽不到）' : '') + '</small></div>' +
+        (p.rows.length
+          ? '<div class="lot-list">' + p.rows.map(function (r) {
+              return '<div class="lot-row' + (r.balls ? '' : ' zero') + '">' +
+                '<span class="lot-dot" style="background:' + r.color + '"></span>' +
+                '<span class="lot-row-name">' + escapeBattleHtml(r.name) + '</span>' +
+                '<span class="lot-row-balls">' + r.balls + ' 顆' +
+                (r.raw < 0 ? '（' + r.raw + ' 分）' : '') + '</span>' +
+              '</div>';
+            }).join('') + '</div>'
+          : '<div class="st-bar-note">這些條件下沒有人</div>') +
+        '<div class="lot-note">' +
+          '<b>一分 ＝ 一顆球。</b>' +
+          '分數就是出勤率那一頁的' + (lotSel.scoreKind === 'score' ? '出勤分' : '總分') +
+          '，同一份資料、同一個算法，兩頁對得起來。<br>' +
+          '扣到負分的人算 0 顆：不會被踢出清單，但抽不到他。<br>' +
+          '中獎的人是用瀏覽器的密碼學亂數（crypto）按球數加權抽的，' +
+          '不是讓球自己滾出來 —— 物理模擬的球會偏，球在滾的那幾秒只是給人看的。' +
+          (over ? '<br><b>球超過 ' + LOT_MAX_BALLS + ' 顆，不跑動畫，直接出結果。</b>' : '') +
+        '</div>' +
+      '</div>';
+    }
+
+    function lotUpdateGoButton_() {
+      var btn = document.getElementById('lot-go');
+      var note = document.getElementById('lot-go-note');
+      if (!btn) return;
+      var p = lotPool_();
+      var why = '';
+      if (!p.total) why = '目前沒有任何球，抽不了 —— 先勾幾場比賽。';
+      else if (lotBusy) why = '抽獎中…';
+      btn.disabled = !!why;
+      if (note) {
+        note.textContent = why || (p.entrants + ' 人、' + p.total + ' 顆球，每顆機會一樣。');
+      }
+    }
+
+    /* ── 抽獎紀錄 ──
+       誰按的、抽到誰、什麼時候。後端只有 insert 跟 select，
+       寫下去就改不掉也刪不掉 —— 這張表的用處全在這件事上。 */
+    function toggleLotteryLog() {
+      lotLogOpen = !lotLogOpen;
+      if (!lotLogOpen) { lotSkeletonDone = false; lotBuildSkeleton_(); renderLotteryPanel(); return; }
+      var box = document.getElementById('lot-body');
+      if (!box) return;
+      lotDisposeMachine_();
+      lotSkeletonDone = false;
+      box.innerHTML = '<div class="st-empty">讀取中…</div>';
+      google.script.run.withSuccessHandler(function (rows) {
+        lotLogRows = rows || [];
+        renderLotteryLog_();
+      }).withFailureHandler(function (err) {
+        box.innerHTML = '<div class="st-empty">讀取失敗：' + escapeBattleHtml(err.message) + '</div>';
+      }).getLotteryLog();
+    }
+
+    function renderLotteryLog_() {
+      var box = document.getElementById('lot-body');
+      if (!box) return;
+      var rows = lotLogRows || [];
+      box.innerHTML =
+        '<div class="st-chips" style="margin-bottom:10px">' +
+          '<button type="button" class="st-mini" onclick="toggleLotteryLog()">← 回抽獎</button>' +
+        '</div>' +
+        (rows.length ? rows.map(function (r) {
+          var odds = r.totalBalls ? (r.winnerBalls / r.totalBalls * 100).toFixed(1) + '%' : '—';
+          return '<div class="lot-log-row">' +
+            '<div class="lot-log-time">' + escapeBattleHtml(r.time) + '</div>' +
+            '<div><div class="lot-log-main"><b>' + escapeBattleHtml(r.winner) + '</b> 中獎' +
+              '（' + r.winnerBalls + ' / ' + r.totalBalls + ' 顆，中獎率 ' + odds + '、' +
+              r.entrants + ' 人參加）　抽獎的是 ' +
+              escapeBattleHtml(r.actorName || '不詳') +
+              (r.actorRole ? '（' + escapeBattleHtml(r.actorRole) + '）' : '') + '</div>' +
+              '<div class="lot-log-sub">' + escapeBattleHtml(r.poolDesc || '') + '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('') : '<div class="st-empty">還沒有抽過。</div>');
+    }
+
+    /* ── 抽獎：3D 機台 ──────────────────────────────────────
+       three 跟 cannon-es 都只有 ES module，沒有 UMD 可以用 <script src> 拉。
+       但 dynamic import() 在普通的 inline script 裡就能用，所以不必加
+       importmap、也不必多開一塊 <script type="module"> —— 這個檔案還是
+       三塊 inline script，全域作用域也沒變。
+
+       而且是「按了抽獎才載」：這兩包加起來約 220 KB，幫眾開出勤頁
+       （手機居多）不該為了一個沒點開的功能多背這些。 */
+    var lotMachine = null;        // { THREE, CANNON, renderer, scene, … }
+    var lotLibs = null;           // 載過一次就留著，不重複下載
+    var lotLibsLoading = null;
+
+    function lotLoadLibs_() {
+      if (lotLibs) return Promise.resolve(lotLibs);
+      if (lotLibsLoading) return lotLibsLoading;
+      lotLibsLoading = Promise.all([import(LOT_CDN_THREE), import(LOT_CDN_CANNON)])
+        .then(function (mods) {
+          lotLibs = { THREE: mods[0], CANNON: mods[1] };
+          return lotLibs;
+        })
+        .catch(function (e) { lotLibsLoading = null; throw e; });
+      return lotLibsLoading;
+    }
+
+    /* 不偏的亂數。不能用 Math.random()%n：4294967296 除不盡 n 的時候，
+       小的餘數會比大的多出現一次，球多的人反而吃虧。超出整除範圍的就重抽。 */
+    function lotRandInt_(n) {
+      if (n <= 1) return 0;
+      var limit = Math.floor(4294967296 / n) * n;
+      var a = new Uint32Array(1);
+      for (var i = 0; i < 80; i++) {
+        crypto.getRandomValues(a);
+        if (a[0] < limit) return a[0] % n;
+      }
+      return a[0] % n;   // 連抽 80 次都落在尾巴，機率小於 2^-80，當它不會發生
+    }
+
+    function lotHost_() { return document.getElementById('lot-machine'); }
+
+    function lotDisposeMachine_() {
+      if (!lotMachine) return;
+      if (lotMachine.raf) cancelAnimationFrame(lotMachine.raf);
+      if (lotMachine.onResize) window.removeEventListener('resize', lotMachine.onResize);
+      if (lotMachine.ro) { try { lotMachine.ro.disconnect(); } catch (e) { /* 已經斷了 */ } }
+      try {
+        lotMachine.renderer.dispose();
+        if (lotMachine.renderer.domElement && lotMachine.renderer.domElement.parentNode) {
+          lotMachine.renderer.domElement.parentNode.removeChild(lotMachine.renderer.domElement);
+        }
+      } catch (e) { /* 已經被拔掉了就算了 */ }
+      lotMachine = null;
+    }
+
+    /* 機台的尺寸。球愈多顆愈小，不然塞不進去 ——
+       依體積回推半徑，再夾在看得見（0.18）跟不會卡住（0.8）之間。 */
+    var LOT_R = 5.2, LOT_H = 6.4;
+    function lotBallRadius_(n) {
+      var usable = Math.PI * LOT_R * LOT_R * LOT_H * 0.32;   // 0.32 ＝ 留給空隙
+      var r = Math.cbrt(usable / Math.max(1, n) / (4 / 3 * Math.PI));
+      return Math.max(0.18, Math.min(0.8, r));
+    }
+
+    /* 建機台。balls 是 [{owner, color}]，一顆球一筆，順序就是抽獎的號次。 */
+    function lotBuildMachine_(libs, balls) {
+      lotDisposeMachine_();
+      var THREE = libs.THREE, CANNON = libs.CANNON;
+      var host = lotHost_();
+      if (!host) return null;
+      // 量不到就先隨便給一組，ResizeObserver／每幀的 fit 會馬上校正過來
+      var w = host.clientWidth || 900, h = host.clientHeight || 420;
+
+      var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+      host.appendChild(renderer.domElement);
+
+      var scene = new THREE.Scene();
+      /* 32°：廣角會把邊緣的球拉成橢圓，而中獎的球剛好停在畫面上緣。
+         視角縮小之後鏡頭要往後退，才框得跟原本一樣大。 */
+      var camera = new THREE.PerspectiveCamera(32, w / h, 0.1, 200);
+      camera.position.set(0, 5.6, 24.5);
+      camera.lookAt(0, 3.4, 0);
+
+      scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+      var key = new THREE.DirectionalLight(0xffffff, 2.2);
+      key.position.set(6, 14, 10);
+      scene.add(key);
+      var rim = new THREE.DirectionalLight(0xffd9a0, 0.9);
+      rim.position.set(-8, 4, -6);
+      scene.add(rim);
+
+      // 玻璃筒：只畫側面，兩端用金色的環收邊
+      var glass = new THREE.Mesh(
+        new THREE.CylinderGeometry(LOT_R, LOT_R, LOT_H, 56, 1, true),
+        new THREE.MeshStandardMaterial({
+          color: 0xbfe6ff, transparent: true, opacity: 0.12,
+          roughness: 0.1, metalness: 0, side: THREE.DoubleSide
+        }));
+      glass.position.y = LOT_H / 2;
+      scene.add(glass);
+      [0, LOT_H].forEach(function (y) {
+        var ring = new THREE.Mesh(
+          new THREE.TorusGeometry(LOT_R, 0.16, 12, 64),
+          new THREE.MeshStandardMaterial({ color: 0xc8984a, roughness: 0.35, metalness: 0.85 }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = y;
+        scene.add(ring);
+      });
+      var base = new THREE.Mesh(
+        new THREE.CylinderGeometry(LOT_R * 1.04, LOT_R * 1.12, 0.5, 56),
+        new THREE.MeshStandardMaterial({ color: 0x6b1023, roughness: 0.6, metalness: 0.2 }));
+      base.position.y = -0.25;
+      scene.add(base);
+
+      var r = lotBallRadius_(balls.length);
+
+      /* 420 顆球各自一個 Mesh ＝ 420 次 draw call，手機會掉幀。
+         InstancedMesh 一次畫完，顏色用 setColorAt 各給各的。 */
+      var geo = new THREE.SphereGeometry(r, 14, 10);
+      var mat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.05 });
+      var mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, balls.length));
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      var col = new THREE.Color();
+      balls.forEach(function (b, i) { mesh.setColorAt(i, col.set(b.color)); });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      scene.add(mesh);
+
+      // 中獎那一顆改用單獨的球，才升得上去也放得大
+      var winnerMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(r, 28, 20),
+        new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.1 }));
+      winnerMesh.visible = false;
+      scene.add(winnerMesh);
+
+      var world = new CANNON.World({ gravity: new CANNON.Vec3(0, -16, 0) });
+      world.broadphase = new CANNON.SAPBroadphase(world);
+      world.solver.iterations = 6;        // 預設 10；球是圓的，6 就夠穩又快不少
+      world.allowSleep = false;
+      var bounce = new CANNON.Material('ball');
+      world.addContactMaterial(new CANNON.ContactMaterial(bounce, bounce,
+        { friction: 0.08, restitution: 0.55 }));
+
+      function wall(normal, point) {
+        var b = new CANNON.Body({ mass: 0, shape: new CANNON.Plane(), material: bounce });
+        b.quaternion.setFromVectors(new CANNON.Vec3(0, 0, 1), normal);
+        b.position.set(point.x, point.y, point.z);
+        world.addBody(b);
+      }
+      wall(new CANNON.Vec3(0, 1, 0), { x: 0, y: 0, z: 0 });            // 底
+      wall(new CANNON.Vec3(0, -1, 0), { x: 0, y: LOT_H, z: 0 });       // 蓋
+      // 側面用 24 片朝內的平面圍成一圈。cannon 的 Plane 是無限大的，
+      // 圍成凸多邊形就等於一個筒，比 Cylinder 的凸包穩定也快。
+      var SIDES = 24;
+      for (var si = 0; si < SIDES; si++) {
+        var a = si / SIDES * Math.PI * 2;
+        var nx = -Math.cos(a), nz = -Math.sin(a);
+        wall(new CANNON.Vec3(nx, 0, nz),
+             { x: -nx * LOT_R, y: 0, z: -nz * LOT_R });
+      }
+
+      var bodies = balls.map(function (b, i) {
+        var body = new CANNON.Body({
+          mass: 1, shape: new CANNON.Sphere(r), material: bounce,
+          linearDamping: 0.12, angularDamping: 0.2
+        });
+        world.addBody(body);
+        return body;
+      });
+
+      lotMachine = {
+        THREE: THREE, CANNON: CANNON, renderer: renderer, scene: scene, camera: camera,
+        world: world, mesh: mesh, winnerMesh: winnerMesh, bodies: bodies, balls: balls,
+        radius: r, host: host, raf: 0, stir: 0, winner: -1, winAnim: null
+      };
+
+      lotScatter_();
+
+      var dummy = new THREE.Object3D();
+      /* 容器一變大小就重設繪圖緩衝跟 aspect。
+         非得用 ResizeObserver 不可：機台常常是在畫面淡入的半路上建起來的，
+         那時候量到的寬度還是舊版面的，而版面轉場不會觸發 window 的 resize。 */
+      lotMachine.fit = function () {
+        var m = lotMachine; if (!m) return;
+        var ww = m.host.clientWidth, hh = m.host.clientHeight;
+        if (!ww || !hh) return;                       // 還沒排版完，等下一次
+        if (ww === m.fitW && hh === m.fitH) return;
+        m.fitW = ww; m.fitH = hh;
+        m.camera.aspect = ww / hh;
+        m.camera.updateProjectionMatrix();
+        m.renderer.setSize(ww, hh, false);
+      };
+      if (window.ResizeObserver) {
+        lotMachine.ro = new ResizeObserver(function () { if (lotMachine) lotMachine.fit(); });
+        lotMachine.ro.observe(host);
+      }
+      lotMachine.onResize = function () { if (lotMachine) lotMachine.fit(); };
+      window.addEventListener('resize', lotMachine.onResize);
+      lotMachine.fit();
+
+      function frame() {
+        var m = lotMachine;
+        if (!m) return;
+        m.raf = requestAnimationFrame(frame);
+
+        /* 攪拌：前幾秒持續往上吹，球才會翻騰。
+           這一段純粹是視覺，誰中獎在按下去的那一刻就定了。 */
+        if (m.stir > 0) {
+          m.stir -= 1 / 60;
+          for (var i = 0; i < m.bodies.length; i++) {
+            var bd = m.bodies[i];
+            bd.applyForce(new m.CANNON.Vec3(
+              (Math.random() - 0.5) * 26,
+              26 + Math.random() * 34,
+              (Math.random() - 0.5) * 26), bd.position);
+          }
+        }
+        if (m.fit) m.fit();      // 容器大小跟繪圖緩衝對不上就會變形，每幀確認一次很便宜
+        m.world.step(1 / 60);
+
+        for (var j = 0; j < m.bodies.length; j++) {
+          var p = m.bodies[j].position, q = m.bodies[j].quaternion;
+          if (j === m.winner) { dummy.position.set(0, -999, 0); dummy.scale.setScalar(0.001); }
+          else { dummy.position.set(p.x, p.y, p.z); dummy.scale.setScalar(1); }
+          dummy.quaternion.set(q.x, q.y, q.z, q.w);
+          dummy.updateMatrix();
+          m.mesh.setMatrixAt(j, dummy.matrix);
+        }
+        m.mesh.instanceMatrix.needsUpdate = true;
+
+        if (m.winAnim) {
+          var t = Math.min(1, (performance.now() - m.winAnim.t0) / 760);
+          var e = 1 - Math.pow(1 - t, 3);
+          var a = m.winAnim.from, b = m.winAnim.to;
+          /* 先把球移到筒子中軸，再往上升 —— 斜著拉會從玻璃側壁穿出去。
+             前 45% 收到中軸，之後才爬升。 */
+          var side = Math.min(1, e / 0.45);
+          var up = Math.max(0, (e - 0.3) / 0.7);
+          m.winnerMesh.position.set(
+            a.x + (b.x - a.x) * side,
+            a.y + (b.y - a.y) * up,
+            a.z + (b.z - a.z) * side);
+          m.winnerMesh.scale.setScalar(1 + 1.25 * e);
+          m.winnerMesh.rotation.y += 0.03;
+          if (t >= 1) m.winAnim = null;
+        }
+        m.renderer.render(m.scene, m.camera);
+      }
+      frame();
+      return lotMachine;
+    }
+
+    // 把球重新撒回筒子裡（開抽之前、按重置的時候）
+    function lotScatter_() {
+      var m = lotMachine;
+      if (!m) return;
+      var r = m.radius;
+      m.bodies.forEach(function (bd) {
+        var a = Math.random() * Math.PI * 2;
+        var rad = Math.sqrt(Math.random()) * (LOT_R - r * 1.3);
+        bd.position.set(Math.cos(a) * rad, r + Math.random() * (LOT_H - r * 2), Math.sin(a) * rad);
+        bd.velocity.set(0, 0, 0);
+        bd.angularVelocity.set(0, 0, 0);
+        bd.quaternion.set(0, 0, 0, 1);
+      });
+      m.winner = -1;
+      m.winAnim = null;
+      m.winnerMesh.visible = false;
+    }
+
+    function lotShowWinner_(name, balls, total) {
+      var box = document.getElementById('lot-win');
+      if (!box) return;
+      var odds = total ? (balls / total * 100).toFixed(1) + '%' : '—';
+      box.innerHTML =
+        '<div class="lot-win-label">中　獎</div>' +
+        '<div class="lot-win-name">' + escapeBattleHtml(name) + '</div>' +
+        '<div class="lot-win-odds">' + balls + ' / ' + total + ' 顆　中獎率 ' + odds + '</div>';
+      box.classList.add('on');
+    }
+
+    function lotteryReset() {
+      var box = document.getElementById('lot-win');
+      if (box) { box.classList.remove('on'); box.innerHTML = ''; }
+      if (lotMachine) lotScatter_();
+      renderLotteryPanel();
+    }
+
+    /* 抽獎本體。順序是刻意的：
+         1. 先用 crypto 抽出「第幾顆球」—— 球是照人頭分配的，所以抽到哪一顆
+            就等於照球數加權抽到哪一個人，不用另外做加權
+         2. 再跑動畫
+         3. 動畫跑完才寫紀錄
+       先抽再演，不是演完看結果。 */
+    function lotteryDraw() {
+      if (lotBusy) return;
+      if (!hasPerm_('lot_draw')) {
+        showAlertModal('你的身分（' + (currentAccessCategory || '未登入') + '）沒有按下抽獎的權限。');
+        return;
+      }
+      var p = lotPool_();
+      if (!p.total) { showAlertModal('目前沒有任何球 —— 先在左邊勾幾場比賽。'); return; }
+
+      // 一顆球一筆，index 就是號次
+      var balls = [];
+      p.rows.forEach(function (row) {
+        for (var i = 0; i < row.balls; i++) balls.push({ owner: row.name, color: row.color });
+      });
+      var pick = lotRandInt_(balls.length);
+      var winner = balls[pick].owner;
+      var winnerBalls = 0;
+      p.rows.forEach(function (row) { if (row.name === winner) winnerBalls = row.balls; });
+
+      var box = document.getElementById('lot-win');
+      if (box) { box.classList.remove('on'); box.innerHTML = ''; }
+
+      function finish() {
+        lotBusy = false;
+        lotUpdateGoButton_();
+        lotShowWinner_(winner, winnerBalls, p.total);
+        lotSaveDraw_({
+          winner: winner, winnerBalls: winnerBalls,
+          entrants: p.entrants, totalBalls: p.total,
+          scoreKind: lotSel.scoreKind, poolDesc: lotPoolDesc_()
+        });
+      }
+
+      lotBusy = true;
+      lotUpdateGoButton_();
+
+      // 球太多：物理跑不動，直接出結果（球池那邊已經先講過了）
+      if (balls.length > LOT_MAX_BALLS) { finish(); return; }
+
+      var loading = document.getElementById('lot-loading');
+      if (loading) loading.textContent = '載入 3D 機台…';
+
+      lotLoadLibs_().then(function (libs) {
+        if (loading) loading.style.display = 'none';
+        var m = lotBuildMachine_(libs, balls);
+        if (!m) { finish(); return; }
+        m.stir = 2.6;                       // 攪拌幾秒
+        setTimeout(function () {
+          var mm = lotMachine;
+          if (!mm) { finish(); return; }
+          // 中獎那一顆從球堆裡升起來
+          var bd = mm.bodies[pick];
+          mm.winner = pick;
+          mm.winnerMesh.material.color.set(balls[pick].color);
+          mm.winnerMesh.position.set(bd.position.x, bd.position.y, bd.position.z);
+          mm.winnerMesh.visible = true;
+          mm.winAnim = {
+            t0: performance.now(),
+            from: { x: bd.position.x, y: bd.position.y, z: bd.position.z },
+            // 停在筒口正上方。別往鏡頭方向拉 —— 近大遠小，會整顆佔掉畫面
+            to: { x: 0, y: LOT_H + 2.1, z: 0.6 }
+          };
+          mm.world.removeBody(bd);
+          setTimeout(finish, 780);
+        }, 2700);
+      }).catch(function (e) {
+        if (loading) {
+          loading.style.display = '';
+          loading.textContent = '3D 機台載入失敗（' + (e && e.message ? e.message : '不明') +
+            '）—— 結果照樣抽得出來。';
+        }
+        finish();
+      });
+    }
+
+    function lotSaveDraw_(rec) {
+      if (!(window.google && google.script && google.script.run)) return;
+      google.script.run.withSuccessHandler(function (res) {
+        if (!res || !res.success) {
+          showAlertModal('中獎的是「' + rec.winner + '」，但這一筆沒有寫進抽獎紀錄：' +
+            ((res && res.message) ? res.message : '未知錯誤'));
+        }
+      }).withFailureHandler(function (err) {
+        showAlertModal('中獎的是「' + rec.winner + '」，但這一筆沒有寫進抽獎紀錄：' + err.message);
+      }).saveLotteryDraw(rec, currentAccessName, currentAccessCategory);
     }
 
     /* ── 名字對照 ──

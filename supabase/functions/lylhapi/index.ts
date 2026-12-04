@@ -753,6 +753,8 @@ const PERM_FNS: Record<string, string[]> = {
   name_alias_del: ["deletePlayerAlias"],
   log_view: ["getActivityLog"],
   nav_stats: ["getAttendanceStats"],
+  lot_draw: ["saveLotteryDraw"],
+  lot_log: ["getLotteryLog"],
 };
 
 /* 畫面上有、但沒有對應 API 的那幾項（鎖表後還能改、俱樂部批次調整、影片上傳、
@@ -850,6 +852,8 @@ const NEED_LEVEL: Record<string, "admin" | "export"> = {
   getAttendanceStats: "export",
   // 類型改錯會讓整類的出勤率偏掉，留給管理
   setDateLabelType: "admin",
+  // 抽獎：按一次就產生一筆不能改的紀錄，退路給管理
+  saveLotteryDraw: "admin", getLotteryLog: "admin",
   // 權限分配：除了總管理密碼，還要是擁有者才過得去（在 gate 裡另外檢查）
   savePermissions: "admin",
 };
@@ -1594,6 +1598,50 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     return data.map((r) => ({
       time: r.created_at ? String(r.created_at).slice(0, 19).replace("T", " ") : "",
       actorEmail: r.actor_email, actorRoleName: r.actor_role, description: r.description,
+    }));
+  },
+
+  /* ── 抽獎 ──────────────────────────────────────────
+     球數不存在資料庫裡：它是前端從出勤的 marks／vids／cmds 當場算的
+     （跟出勤率同一套 statsCount_）。所以這裡收的是「抽完的結果」，
+     不是「要抽什麼」—— 後端不重算、也不驗證，因為它手上根本沒有
+     算分所需要的篩選條件。
+
+     那這筆紀錄憑什麼可信？憑它不能改也不能刪：沒有 update、沒有
+     delete，只有 insert 跟 select。誰按的、抽到誰、什麼時候、在多大的
+     池子裡，寫下去就是那樣。要作弊得去改前端，而前端是公開的靜態檔。 */
+  saveLotteryDraw: async (rec: any, actorName?: string, actorRole?: string) => {
+    const winner = normName(rec?.winner);
+    if (!winner) return { success: false, message: "缺少中獎者" };
+    const num = (v: any) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+    };
+    const row = {
+      actor_name: String(actorName ?? "").slice(0, 100),
+      actor_role: String(actorRole ?? "").slice(0, 50),
+      winner,
+      winner_balls: num(rec?.winnerBalls),
+      entrants: num(rec?.entrants),
+      total_balls: num(rec?.totalBalls),
+      score_kind: rec?.scoreKind === "score" ? "score" : "total",
+      pool_desc: String(rec?.poolDesc ?? "").slice(0, 500),
+    };
+    const saved = await chk(db.from("lottery_draws").insert(row).select("id, drawn_at"));
+    const one = Array.isArray(saved) ? saved[0] : saved;
+    return { success: true, id: one?.id ?? null, drawnAt: one?.drawn_at ?? null };
+  },
+
+  getLotteryLog: async () => {
+    const data = await fetchAll((a, b) =>
+      db.from("lottery_draws").select("*").order("id", { ascending: false }).range(a, b));
+    return data.map((r) => ({
+      id: r.id,
+      time: r.drawn_at ? String(r.drawn_at).slice(0, 19).replace("T", " ") : "",
+      actorName: r.actor_name, actorRole: r.actor_role,
+      winner: r.winner, winnerBalls: r.winner_balls,
+      entrants: r.entrants, totalBalls: r.total_balls,
+      scoreKind: r.score_kind, poolDesc: r.pool_desc,
     }));
   },
 
