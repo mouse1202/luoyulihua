@@ -10074,7 +10074,10 @@
       if (!any) lead = map.goalY;
       // 預覽是自己慢慢往下看整張地圖，不跟著彈珠
       if (st.camLock != null) lead = st.camLock;
-      st.camY = (st.camY == null) ? lead : st.camY + (lead - st.camY) * 0.16;
+      /* 自己拖過小地圖之後就不跟著彈珠跑了，停在拖到的地方。
+         拖的時候不平滑，不然手在動、畫面慢半拍，像在跟你拔河。 */
+      if (st.camHold != null) st.camY = st.camHold;
+      else st.camY = (st.camY == null) ? lead : st.camY + (lead - st.camY) * 0.16;
       var camY = st.camY, oy = h * 0.42;
       function SX(x) { return LOT_MINI_W + (x - map.vx0 + 1) * s; }
       function SY(y) { return oy + (y - camY) * s; }
@@ -10164,6 +10167,78 @@
         ctx.fillText('預覽・按「開始抽獎」才會跑', w - 8, 18);
         ctx.textAlign = 'left';
       } else lotRaceRank_(st, f);
+      /* 記下畫到哪一幀。拖小地圖的時候要原地重畫一張，
+         但那時候不一定有 rAF 在跑（抽完了、或是機台凍住了）。 */
+      st.lastF = f; st.lastT = tSec;
+      lotRaceBindCam_(st.cv);
+    }
+
+    /* 小地圖可以用滑鼠拖，拖到哪鏡頭就看哪。
+       拖過之後就不再自動跟著彈珠跑 —— 雙擊小地圖放回自動。
+       處理器掛在 canvas 上只掛一次，而且是去讀當下的 lotRace，
+       不是記住某一場：每換一場就重掛的話，舊的那份會一直留著。 */
+    function lotRaceBindCam_(cv) {
+      if (!cv || cv.__lotCam) return;
+      cv.__lotCam = true;
+      var drag = false;
+
+      function camAt(ev) {                     // 螢幕 y → 世界 y（MY 的反函數）
+        var st = lotRace;
+        if (!st || !st.rec) return null;
+        var r = cv.getBoundingClientRect();
+        var py = ev.clientY - r.top, pad = 8, mh = (st.h || r.height) - pad * 2;
+        var top = -4, H = st.rec.map.goalY - top;
+        var y = top + (py - pad) / mh * H;
+        return Math.max(top, Math.min(st.rec.map.goalY, y));
+      }
+      function inMini(ev) {
+        var r = cv.getBoundingClientRect();
+        return (ev.clientX - r.left) < LOT_MINI_W;
+      }
+      function redraw() {
+        var st = lotRace;
+        if (st && st.rec) lotRaceDraw_(st, st.lastF || 0, st.lastT);
+      }
+
+      cv.addEventListener('pointerdown', function (ev) {
+        if (!inMini(ev) || !lotRace) return;
+        var y = camAt(ev);
+        if (y == null) return;
+        drag = true;
+        lotRace.camHold = y;
+        if (cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
+        ev.preventDefault();
+        redraw();
+      });
+      cv.addEventListener('pointermove', function (ev) {
+        if (drag && lotRace) {
+          var y = camAt(ev);
+          if (y != null) { lotRace.camHold = y; redraw(); }
+          ev.preventDefault();
+          return;
+        }
+        // 游標形狀就是唯一的提示，不給的話沒人知道這條可以拖
+        cv.style.cursor = inMini(ev) ? 'grab' : '';
+      });
+      function stop() { drag = false; cv.style.cursor = ''; }
+      cv.addEventListener('pointerup', stop);
+      cv.addEventListener('pointercancel', stop);
+      cv.addEventListener('dblclick', function (ev) {
+        if (!inMini(ev) || !lotRace) return;
+        lotRace.camHold = null;               // 放回自動跟拍
+        ev.preventDefault();
+        redraw();
+      });
+      cv.addEventListener('wheel', function (ev) {
+        if (!inMini(ev) || !lotRace || !lotRace.rec) return;
+        var map = lotRace.rec.map;
+        var cur = lotRace.camHold != null ? lotRace.camHold
+                : (lotRace.camY != null ? lotRace.camY : 0);
+        lotRace.camHold = Math.max(-4, Math.min(map.goalY,
+          cur + (ev.deltaY > 0 ? 1 : -1) * map.goalY / 40));
+        ev.preventDefault();
+        redraw();
+      }, { passive: false });
     }
 
     // 左邊那條小地圖：整張圖縮成一條，看得出大家跑到哪、離終點多遠
@@ -10202,11 +10277,30 @@
         ctx.fillStyle = L.color;
         ctx.fillRect(MX(rec.frames[base + i * 2]) - 1.5, MY(rec.frames[base + i * 2 + 1]) - 1.5, 3, 3);
       }
-      // 現在鏡頭看到哪一段
+      /* 現在鏡頭看到哪一段。這個框是可以拖的，所以自己拖著的時候
+         畫亮一點、加兩條握把，讓它看起來像個可以抓的東西。 */
       var vh = st.h / ((st.w - LOT_MINI_W) / (map.vx1 - map.vx0 + 2));
-      ctx.strokeStyle = 'rgba(255, 255, 255, .5)';
-      ctx.strokeRect(2.5, MY(st.camY - vh * 0.42), LOT_MINI_W - 5,
-        Math.max(3, vh / H * mh));
+      var held = st.camHold != null;
+      var by = MY(st.camY - vh * 0.42), bh = Math.max(3, vh / H * mh);
+      ctx.strokeStyle = held ? '#FFD98A' : 'rgba(255, 255, 255, .5)';
+      ctx.lineWidth = held ? 1.6 : 1;
+      ctx.strokeRect(2.5, by, LOT_MINI_W - 5, bh);
+      if (bh > 10) {
+        ctx.strokeStyle = held ? 'rgba(255, 217, 138, .8)' : 'rgba(255, 255, 255, .35)';
+        ctx.lineWidth = 1;
+        for (var g = -1; g <= 1; g++) {
+          ctx.beginPath();
+          ctx.moveTo(LOT_MINI_W / 2 - 6, by + bh / 2 + g * 3);
+          ctx.lineTo(LOT_MINI_W / 2 + 6, by + bh / 2 + g * 3);
+          ctx.stroke();
+        }
+      }
+      // 底下那行小字：不寫的話沒有人會知道這條可以拖
+      ctx.font = '8.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = held ? '#FFD98A' : 'rgba(179, 139, 109, .75)';
+      ctx.fillText(held ? '雙擊回自動' : '可拖曳', LOT_MINI_W / 2, h - 4);
+      ctx.textAlign = 'left';
     }
 
     // 右上角的即時名次
