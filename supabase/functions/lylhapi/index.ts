@@ -81,6 +81,28 @@ async function fetchAll<T = any>(
   return out;
 }
 
+/* 抽獎的期別。一個月一本帳 —— 抽獎是隔月抽上個月的獎，每個月的分數
+   本來就不一樣，上個月中獎不該把這個月的球扣掉。
+   值是前端算的（例如 2026-11），後端只負責當成 key 用，不解讀。 */
+function normPeriod(p: unknown): string {
+  const s = String(p ?? "").trim().slice(0, 60);
+  // 空字串會讓所有月份共用一本帳，正是要避免的事，所以不接受
+  return s;
+}
+
+/* 某一期「誰已經被抽掉幾顆球」。回的是 { 名字: 顆數 }，前端拿去跟分數相減。
+   只回有扣過的人 —— 沒扣過的不必佔一筆，前端查不到就當 0。 */
+async function currentSpent(period: string): Promise<Record<string, number>> {
+  const rows = await fetchAll<any>((a, b) =>
+    db.from("lottery_spent").select("name, spent").eq("period", period).range(a, b));
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    const n = Number(r.spent);
+    if (r.name && Number.isFinite(n) && n > 0) out[r.name] = Math.floor(n);
+  }
+  return out;
+}
+
 // 操作記錄保留幾筆。原本是 500，但實際用量約每天 31 筆 —— 只蓋得住兩個半星期，
 // 三週前的異動要查「是誰改的」就已經查不到了。這張表很小，放大到 5000 大概是半年。
 const ACTIVITY_LOG_KEEP = 5000;
@@ -753,8 +775,10 @@ const PERM_FNS: Record<string, string[]> = {
   name_alias_del: ["deletePlayerAlias"],
   log_view: ["getActivityLog"],
   nav_stats: ["getAttendanceStats"],
+  lot_view: ["getLotterySpent"],
   lot_draw: ["saveLotteryDraw"],
   lot_log: ["getLotteryLog"],
+  lot_reset: ["resetLotterySpent"],
 };
 
 /* 畫面上有、但沒有對應 API 的那幾項（鎖表後還能改、俱樂部批次調整、影片上傳、
@@ -854,6 +878,10 @@ const NEED_LEVEL: Record<string, "admin" | "export"> = {
   setDateLabelType: "admin",
   // 抽獎：按一次就產生一筆不能改的紀錄，退路給管理
   saveLotteryDraw: "admin", getLotteryLog: "admin",
+  // 球數跟出勤率是同一份資料，退路就跟 getAttendanceStats 一樣（管理＋文書）
+  getLotterySpent: "export",
+  // 還原等於把一場抽獎作廢，只給管理
+  resetLotterySpent: "admin",
   // 權限分配：除了總管理密碼，還要是擁有者才過得去（在 gate 裡另外檢查）
   savePermissions: "admin",
 };
@@ -1611,25 +1639,83 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
      delete，只有 insert 跟 select。誰按的、抽到誰、什麼時候、在多大的
      池子裡，寫下去就是那樣。要作弊得去改前端，而前端是公開的靜態檔。 */
   saveLotteryDraw: async (rec: any, actorName?: string, actorRole?: string) => {
-    const winner = normName(rec?.winner);
-    if (!winner) return { success: false, message: "缺少中獎者" };
     const num = (v: any) => {
       const n = Number(v);
       return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
     };
-    const row = {
+
+    /* 一次可以抽好幾顆，所以收的是一個陣列：抽中的順序就是陣列的順序，
+       同一個人球夠多的話可以出現好幾次。
+       rec.winner 是舊版單顆的寫法 —— 舊的頁面還開在別人瀏覽器裡的時候
+       照樣收得下，不然那一筆就這樣掉了。 */
+    const list: any[] = Array.isArray(rec?.winners) && rec.winners.length
+      ? rec.winners
+      : (rec?.winner ? [{ name: rec.winner, balls: rec?.winnerBalls }] : []);
+
+    const winners = list
+      .map((w: any) => ({
+        name: normName(w?.name),
+        balls: num(w?.balls),
+        /* 抽第二顆的時候袋子裡已經少一顆，中獎率跟第一顆不一樣。
+           每一列存自己當下的總數，紀錄頁算出來的百分比才是真的。
+           舊版頁面沒送這個欄位，退回整輪的總數。 */
+        total: w?.total == null ? null : num(w.total),
+      }))
+      .filter((w: any) => !!w.name);
+    if (!winners.length) return { success: false, message: "缺少中獎者" };
+    if (winners.length > 200) return { success: false, message: "一次最多 200 顆" };
+
+    /* 沒有期別就不收。空的期別會讓每個月的扣球混成同一本帳，
+       11 月中獎的人 12 月的球會平白少掉 —— 寧可整筆退回去讓人看見。 */
+    const period = normPeriod(rec?.period);
+    if (!period) return { success: false, message: "缺少抽獎期別" };
+
+    const common = {
       actor_name: String(actorName ?? "").slice(0, 100),
       actor_role: String(actorRole ?? "").slice(0, 50),
-      winner,
-      winner_balls: num(rec?.winnerBalls),
+      period,
       entrants: num(rec?.entrants),
       total_balls: num(rec?.totalBalls),
       score_kind: rec?.scoreKind === "score" ? "score" : "total",
       pool_desc: String(rec?.poolDesc ?? "").slice(0, 500),
     };
-    const saved = await chk(db.from("lottery_draws").insert(row).select("id, drawn_at"));
-    const one = Array.isArray(saved) ? saved[0] : saved;
-    return { success: true, id: one?.id ?? null, drawnAt: one?.drawn_at ?? null };
+    const rows = winners.map((w) => ({
+      ...common, winner: w.name, winner_balls: w.balls,
+      total_balls: w.total == null ? common.total_balls : w.total,
+    }));
+
+    /* 先寫紀錄再扣球。順序是刻意的：紀錄寫不進去就整個算失敗，
+       球也不該被扣掉 —— 「球少了但查不到是哪一次抽的」是最糟的狀態。
+       反過來（扣了球但沒紀錄）前端會跳錯，人看得到。 */
+    const saved = await chk(db.from("lottery_draws").insert(rows).select("id, drawn_at"));
+    await chk(db.rpc("lottery_spend", {
+      p_period: period, names: winners.map((w) => w.name),
+    }));
+
+    const arr = Array.isArray(saved) ? saved : [saved];
+    return {
+      success: true,
+      count: winners.length,
+      period,
+      id: arr[0]?.id ?? null,
+      drawnAt: arr[0]?.drawn_at ?? null,
+      spent: await currentSpent(period),
+    };
+  },
+
+  getLotterySpent: async (period: any) => {
+    const p = normPeriod(period);
+    if (!p) return {};
+    return await currentSpent(p);
+  },
+
+  /* 把某一期扣掉的球還回去。只還那一期 —— 別的月份不該被波及。
+     抽獎紀錄不動：那張表只能 insert 跟 select。 */
+  resetLotterySpent: async (period: any) => {
+    const p = normPeriod(period);
+    if (!p) return { success: false, message: "缺少抽獎期別" };
+    await chk(db.from("lottery_spent").delete().eq("period", p));
+    return { success: true, period: p, spent: {} };
   },
 
   getLotteryLog: async () => {
@@ -1642,6 +1728,7 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
       winner: r.winner, winnerBalls: r.winner_balls,
       entrants: r.entrants, totalBalls: r.total_balls,
       scoreKind: r.score_kind, poolDesc: r.pool_desc,
+      period: r.period || "",
     }));
   },
 
