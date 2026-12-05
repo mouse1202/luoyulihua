@@ -8435,7 +8435,7 @@
       scoreKind: 'total',          // total＝總分（出勤＋影片＋指揮）／score＝只看出勤分
       count: 1                     // 一次抽幾顆
     };
-    /* 誰已經被抽掉幾顆球。來源是資料庫（lottery_spent），不是算出來的 ——
+    /* 誰這一期已經中過獎。來源是資料庫（lottery_spent），不是算出來的 ——
        分數會隨著出勤更新而變，但「抽掉的」是歷史事實，兩者要分開存。 */
     var lotSpent = {};
     var lotSpentPeriod = null;     // lotSpent 裝的是哪一期的
@@ -8534,8 +8534,8 @@
       lotLoadSpent_(p);
     }
 
-    /* 讀某一期「誰被抽掉幾顆」。讀不到就講一聲 —— 不能默默當成 0，
-       那會讓已經抽掉的球整個長回來，同一個人被多抽一次。 */
+    /* 讀某一期「誰中過獎」。讀不到就講一聲 —— 不能默默當成空的，
+       那會讓中過獎的人整批復活，同一個人被抽第二次。 */
     function lotLoadSpent_(period, then) {
       var p = period || lotPeriod_();
       if (!(window.google && google.script && google.script.run)) {
@@ -8554,7 +8554,7 @@
         if (lotSpentLoading !== p) return;
         lotSpentLoading = null;
         lotUpdateGoButton_();
-        showAlertModal('讀不到「' + p + ' 已經抽掉幾顆球」：' + err.message +
+        showAlertModal('讀不到「' + p + ' 誰已經中過獎」：' + err.message +
           '\n\n畫面上的球數可能比實際多，先別抽。');
         if (then) then();
       }).getLotterySpent(p);
@@ -8635,7 +8635,7 @@
       if (!statsData) return { rows: [], total: 0, entrants: 0 };
       var idx = lotSelectedIdx_();
       var vidx = lotSelectedVideoIdx_();
-      var rows = [], total = 0, entrants = 0, spentTotal = 0;
+      var rows = [], total = 0, entrants = 0, wonCount = 0;
       statsData.members.forEach(function (m) {
         var squad = m.squad || SQUAD_DEFAULT;
         if (lotSel.squads.length && lotSel.squads.indexOf(squad) < 0) return;
@@ -8648,15 +8648,16 @@
         var raw = (lotSel.scoreKind === 'perfect')
           ? ((c.due > 0 && c.present === c.due) ? 1 : 0)
           : (lotSel.scoreKind === 'score') ? c.score : c.total;
-        var base = Math.max(0, raw);                       // 分數換算的球，還沒扣
-        /* 抽掉的球扣在這裡。扣不到負的：有人分數後來被調低，可能比已經
-           抽掉的還少，那就當 0 顆 —— 不會倒扣，也不會變成負的機會。 */
-        var spent = Math.min(base, Math.max(0, lotSpent[m.name] || 0));
-        var balls = base - spent;
-        rows.push({ name: m.name, squad: squad, balls: balls, raw: raw, base: base, spent: spent,
+        var base = Math.max(0, raw);                       // 分數換算的球＝他的機會
+        /* 中過獎的人這一期就整個退出，不是扣一顆球。球數照樣算出來
+           （那是他的權重，也是畫面上擺幾顆），但是不進袋子。
+           要讓他回來只能按「還原」。 */
+        var won = (lotSpent[m.name] || 0) > 0;
+        var balls = won ? 0 : base;
+        rows.push({ name: m.name, squad: squad, balls: balls, raw: raw, base: base, won: won,
                     present: c.present, due: c.due });
         total += balls;
-        spentTotal += spent;
+        if (won) wonCount++;
         if (balls > 0) entrants++;
       });
       /* 顏色按「名字」的順序給，不是按球數名次 —— 球數會隨著抽獎一直變，
@@ -8669,7 +8670,7 @@
         if (b.balls !== a.balls) return b.balls - a.balls;
         return a.name.localeCompare(b.name, 'zh-Hant');
       });
-      return { rows: rows, total: total, entrants: entrants, spentTotal: spentTotal };
+      return { rows: rows, total: total, entrants: entrants, wonCount: wonCount };
     }
 
     /* 機台裡要擺哪些球。沒超過上限就是原封不動的那一袋；
@@ -8732,7 +8733,7 @@
        而且改期別的寫法就得同時搬舊資料，不然已經扣掉的球會長回來
        （0037 就是在補這個洞，別再犯第二次）。 */
     var LOT_MODES = [
-      { id: 'balls',  name: '彩球抽獎機', note: '照球數加權，抽到就扣一顆' },
+      { id: 'balls',  name: '彩球抽獎機', note: '照球數加權，中過的人這一期就退出' },
       { id: 'marble', name: '彈珠台',     note: '一顆球一顆彈珠，最先或最後到終點的中獎' }
     ];
     var lotMode = 'balls';
@@ -8816,7 +8817,7 @@
                   '<button type="button" class="lot-reset" onclick="lotteryReset()">' +
                     (lotMode === 'marble' ? '重置檯面' : '重置機台') + '</button>' +
                   '<button type="button" class="lot-reset" data-perm="lot_reset" ' +
-                    'onclick="lotteryRestoreAll()">還原所有球</button>' +
+                    'onclick="lotteryRestoreAll()">還原所有人</button>' +
                   '<span class="lot-actions-note" id="lot-go-note"></span>' +
                 '</div>' +
               '</div>' +
@@ -8844,9 +8845,10 @@
       lotPreviewSoon_();
     }
 
-    /* ── 一次抽幾顆 ──
-       上限 200 是後端訂的（一次最多寫 200 列紀錄）。實際還會被「剩幾顆球」
-       再夾一次 —— 球只剩 3 顆卻說要抽 10 顆，就抽 3 顆。 */
+    /* ── 一次抽幾個人 ──
+       上限 200 是後端訂的（一次最多寫 200 列紀錄）。實際還會被「還有幾個人
+       可以抽」再夾一次 —— 只剩 3 個人卻說要抽 10 個，就抽 3 個。
+       夾的是人數不是球數：中過的人整個退出，一顆球配一個人是不對的。 */
     var LOT_COUNT_MAX = 200;
 
     function lotSetCount(v) {
@@ -8871,7 +8873,7 @@
       var n = lotPicked.length;
       box.innerHTML =
         '<div class="lot-picked-head"><span>抽到的名單' +
-          (n ? ' <small>' + n + ' 顆</small>' : '') + '</span>' +
+          (n ? ' <small>' + n + ' 人</small>' : '') + '</span>' +
           (n ? '<button type="button" class="lot-picked-clear" ' +
                'onclick="lotClearPicked()">清空</button>' : '') +
         '</div>' +
@@ -8880,16 +8882,16 @@
               return '<li class="lot-picked-row' + (w.fresh ? ' fresh' : '') + '">' +
                 '<span class="lot-picked-no">' + (i + 1) + '</span>' +
                 '<span class="lot-picked-name">' + escapeBattleHtml(w.name) + '</span>' +
-                '<span class="lot-picked-left">剩 ' + w.left + '</span>' +
+                '<span class="lot-picked-left">' + w.balls + ' 顆</span>' +
               '</li>';
             }).join('') + '</ol>'
           : '<div class="lot-picked-empty">還沒抽。<br>' +
-            '抽到的人會照順序排在這裡，<br>每中一次就扣掉他一顆球。</div>');
+            '抽到的人會照順序排在這裡，<br>中過一次這一期就不再抽他。</div>');
       lotPicked.forEach(function (w) { w.fresh = false; });
     }
 
     function lotAddPicked_(w) {
-      lotPicked.push({ name: w.name, left: w.left, fresh: true });
+      lotPicked.push({ name: w.name, balls: w.ballsBefore, fresh: true });
       lotRenderPicked_();
       var list = document.getElementById('lot-picked-list');
       if (list) list.scrollTop = list.scrollHeight;
@@ -9016,14 +9018,14 @@
           '<small>本期 ' + escapeBattleHtml(lotPeriod_()) + '　' +
           p.entrants + ' 人有球，共 ' + p.total + ' 顆' +
           (zero ? '（另有 ' + zero + ' 人 0 顆，抽不到）' : '') +
-          (p.spentTotal ? '　這一期已抽掉 ' + p.spentTotal + ' 顆' : '') + '</small></div>' +
+          (p.wonCount ? '　這一期已中獎 ' + p.wonCount + ' 人' : '') + '</small></div>' +
         (p.rows.length
           ? '<div class="lot-list">' + p.rows.map(function (r) {
               return '<div class="lot-row' + (r.balls ? '' : ' zero') + '">' +
                 '<span class="lot-dot" style="background:' + r.color + '"></span>' +
                 '<span class="lot-row-name">' + escapeBattleHtml(r.name) + '</span>' +
                 '<span class="lot-row-balls">' + r.balls + ' 顆' +
-                (r.spent ? '（抽掉 ' + r.spent + '）' : '') +
+                (r.won ? '（已中獎）' : '') +
                 /* 全勤模式只看得到 0 或 1 顆，不附上到了幾場的話，
                    沒球的人完全不知道自己是差一場還是差五場。 */
                 (lotSel.scoreKind === 'perfect'
@@ -9045,12 +9047,14 @@
               '分數就是出勤率那一頁的' + lotScoreKindName_() +
               '，同一份資料、同一個算法，兩頁對得起來。<br>' +
               '扣到負分的人算 0 顆：不會被踢出清單，但抽不到他。<br>') +
-          '<b>抽到就扣一顆。</b>有 4 顆的人被抽中一次之後剩 3 顆，' +
-          '下一輪的機會真的就少一顆。扣掉的球存在資料庫裡，' +
+          '<b>中過一次就退出這一期。</b>不是扣一顆球 —— 抽中之後那個人' +
+          '整個退出，同一期不會再抽到他，不管他原本有幾顆。' +
+          '球數還是他的機會：球多的人被抽中的機率本來就比較大。' +
+          '要讓人回來只能按「還原所有人」。中過獎的名單存在資料庫裡，' +
           '換電腦、換人開看到的都是同一份。<br>' +
           '<b>一個月一本帳。</b>現在這一期是 <b>' + escapeBattleHtml(lotPeriod_()) + '</b>：' +
-          '扣掉的球只算在這一期，換成別的月份就是全新的一本，球全部回來 —— ' +
-          '每個月的分數本來就重算，上個月中過獎不該少掉這個月的球。' +
+          '中過獎只算在這一期，換成別的月份就是全新的一本，所有人都回來 —— ' +
+          '每個月的分數本來就重算，上個月中過獎不該影響這個月。' +
           '場次怎麼勾、身分組怎麼選都不影響期別，同一個月分好幾次抽還是同一本。<br>' +
           '中獎的人是用瀏覽器的密碼學亂數（crypto）按球數加權抽的，' +
           '不是讓球自己滾出來 —— 物理模擬的球會偏，球在滾的那幾秒只是給人看的。' +
@@ -9076,25 +9080,26 @@
         cnt.value = lotSel.count;
       }
       var p = lotPool_();
-      var want = Math.min(lotSel.count, p.total);
+      var want = Math.min(lotSel.count, p.entrants);   // 抽的是人，不是球
       var why = '';
       /* 還在讀這一期扣掉幾顆球的時候不能抽：那一刻畫面上的球數是沒扣過的，
          抽下去等於拿錯的機率抽，而且會把已經抽完的人再抽一次。 */
       if (lotSpentLoading) why = '正在讀這一期的球數…';
       else if (!p.total) {
-        why = p.spentTotal
-          ? lotPeriod_() + ' 這一期的球都抽完了 —— 按「還原所有球」或換月份。'
+        why = p.wonCount
+          ? lotPeriod_() + ' 這一期有球的人都中過了 —— 按「還原所有人」或換月份。'
           : '目前沒有任何球，抽不了 —— 先勾幾場比賽。';
       } else if (lotBusy) why = '抽獎中…';
       btn.disabled = !!why;
-      btn.textContent = (!why && want > 1) ? ('開始抽獎（' + want + ' 顆）') : '開始抽獎';
+      btn.textContent = (!why && want > 1) ? ('開始抽獎（' + want + ' 人）') : '開始抽獎';
       if (down) down.disabled = lotBusy || lotSel.count <= 1;
       if (up) up.disabled = lotBusy || lotSel.count >= LOT_COUNT_MAX;
       if (note) {
         note.textContent = why || (
           '本期 ' + lotPeriod_() + '　' +
-          p.entrants + ' 人、' + p.total + ' 顆球，每顆機會一樣。' +
-          (lotSel.count > p.total ? '（只剩 ' + p.total + ' 顆，這一輪就抽 ' + want + ' 顆）' : '')
+          p.entrants + ' 人可抽、' + p.total + ' 顆球，球多的機會大。' +
+          (lotSel.count > p.entrants
+            ? '（只剩 ' + p.entrants + ' 人，這一輪就抽 ' + want + ' 人）' : '')
         );
       }
     }
@@ -9453,7 +9458,7 @@
       renderLotteryPanel();
     }
 
-    /* 還原所有球：把大家抽掉的球全部還回去，等於這一場重來。
+    /* 還原所有人：把中過獎的人全部放回袋子裡，等於這一期重來。
        抽獎紀錄不會跟著消失 —— 那張表只能寫不能刪，誰還原過，
        從紀錄跟球數對不上就看得出來。所以這一格只給管理。 */
     function lotteryRestoreAll() {
@@ -9464,12 +9469,12 @@
       }
       var p = lotPool_();
       var period = lotPeriod_();
-      if (!p.spentTotal) {
-        showAlertModal(period + ' 這一期沒有任何球被抽掉，不用還原。');
+      if (!p.wonCount) {
+        showAlertModal(period + ' 這一期還沒有人中過獎，不用還原。');
         return;
       }
-      showConfirmModal('還原所有球',
-        '會把 ' + period + ' 這一期抽掉的球全部還回去（共 ' + p.spentTotal + ' 顆），' +
+      showConfirmModal('還原所有人',
+        '會把 ' + period + ' 這一期中過獎的人全部放回去（共 ' + p.wonCount + ' 人），' +
         '大家的球數回到分數本來的樣子。\n\n' +
         '只動這一期，別的月份不受影響。\n' +
         '已經抽出來的紀錄不會消失，抽獎紀錄那一頁照樣查得到。',
@@ -10709,7 +10714,7 @@
         return;
       }
       var p = lotPool_();
-      if (!p.total) { showAlertModal('目前沒有球可以抽 —— 先在左邊勾幾場比賽，或按「還原所有球」。'); return; }
+      if (!p.total) { showAlertModal('目前沒有人可以抽 —— 先在左邊勾幾場比賽，或按「還原所有人」。'); return; }
 
       // 一顆球一筆，index 就是號次
       var balls = [];
@@ -10717,29 +10722,28 @@
         for (var i = 0; i < row.balls; i++) balls.push({ owner: row.name, color: row.color });
       });
 
-      /* 一次抽 want 顆。每抽中一顆就把那一顆從袋子裡拿掉 —— 這就是「扣球」：
-         有 4 顆的人被抽中之後袋子裡只剩他 3 顆，下一顆的機會真的變少。
-         拿掉的是「抽中的那一顆」，所以不用另外算加權，比例自己就對了。
+      /* 一次抽 want 個人。抽中就把那個人的球「整袋」拿掉 —— 中過獎的人
+         這一期就不再抽他，不是只扣一顆。球數還是他的權重：球多的人
+         被抽中的機會本來就比較大，抽到的是哪一顆不重要，人才是重點。
 
-         同一個人球夠多的話可以被抽中好幾次，這是對的：他本來就投了好幾顆。 */
-      var want = Math.min(Math.max(1, lotSel.count), balls.length);
+         所以一次最多抽「有球的人數」那麼多人，不是「球數」那麼多。 */
+      var want = Math.min(Math.max(1, lotSel.count), p.entrants);
       var bag = balls.slice();
       var left = {};
       p.rows.forEach(function (row) { left[row.name] = row.balls; });
 
       var picks = [];
       for (var k = 0; k < want && bag.length; k++) {
-        var at = bag.length;                       // 抽這一顆的時候袋子裡有幾顆
+        var at = bag.length;                       // 抽這一個的時候袋子裡有幾顆
         var pi = lotRandInt_(at);
         var who = bag[pi].owner;
         picks.push({
           name: who, color: bag[pi].color,
-          ballsBefore: left[who],                  // 他當下有幾顆（算中獎率用）
-          totalAt: at,                             // 當下袋子裡總共幾顆
-          left: left[who] - 1                      // 扣完剩幾顆
+          ballsBefore: left[who],                  // 他有幾顆（＝權重，算中獎率用）
+          totalAt: at                              // 當下袋子裡總共幾顆
         });
-        left[who] -= 1;
-        bag.splice(pi, 1);
+        left[who] = 0;
+        bag = bag.filter(function (b) { return b.owner !== who; });
       }
       if (!picks.length) return;
 
@@ -10753,7 +10757,7 @@
         lotBusy = false;
         /* 先在本機扣掉，球池才會馬上反應；接著送到後端，
            回來的那一份才是準的（別台電腦可能同時也抽了）。 */
-        picks.forEach(function (w) { lotSpent[w.name] = (lotSpent[w.name] || 0) + 1; });
+        picks.forEach(function (w) { lotSpent[w.name] = 1; });   // 1 ＝ 中過，退出這一期
         // 抽完也讓機台休息，別一直跑物理（中獎那顆升上去的動畫跑完才會停）
         if (lotMachine) { lotMachine.idle = true; lotMachine.idleUntil = performance.now() + 3000; }
         renderLotteryPanel();
