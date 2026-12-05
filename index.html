@@ -9809,7 +9809,11 @@
           return '<button type="button" class="lot-map' + (v.id === lotRaceWin ? ' on' : '') +
             '" onclick="lotPickWin(\'' + v.id + '\')">' + escapeBattleHtml(v.name) + '</button>';
         }).join('') +
-        '<span class="lot-maps-note">' + escapeBattleHtml(lotWinDef_().note) + '</span>';
+        '<span class="lot-maps-note">' + escapeBattleHtml(lotWinDef_().note) + '</span>' +
+        '<span class="lot-maps-br"></span>' +
+        '<button type="button" class="lot-map" onclick="lotShuffleSeats()">隨機打散</button>' +
+        '<span class="lot-maps-note">換一組起跑位置。' +
+          '誰站哪一格不影響中獎 —— 中獎是開跑前就抽好的。</span>';
     }
 
     function lotPickMap(id) {
@@ -10632,6 +10636,33 @@
 
     var LOT_PREVIEW_PAN_S = 22;      // 鏡頭從頂端看到終點要幾秒
 
+    /* ── 起跑位置隨機打散 ──
+       原站就是這樣擺的：每顆彈珠抽一個起跑格，所以同一個人的球不會
+       黏成一整塊，而是散在整排裡。沒打散的話畫面上是一條一條的色塊，
+       看不出來是在比賽。
+
+       打散的只是「誰站哪一格」。中獎是開跑之前就用 crypto 抽好的，
+       名字是算完之後才貼到跑道上 —— 站哪一格不會改變任何人的機會，
+       這也是為什麼這顆按鈕可以隨便按。 */
+    var lotSeat = null;              // 現在這一排的座位表：第幾格 → 第幾顆球
+
+    function lotSeatOrder_(n) {
+      if (lotSeat && lotSeat.length === n) return lotSeat;
+      var a = new Array(n), i;
+      for (i = 0; i < n; i++) a[i] = i;
+      for (i = n - 1; i > 0; i--) {                 // Fisher–Yates，照他的
+        var j = lotRandInt_(i + 1), t = a[i]; a[i] = a[j]; a[j] = t;
+      }
+      lotSeat = a;
+      return a;
+    }
+
+    function lotShuffleSeats() {
+      if (lotBusy) return;                          // 跑到一半不給動
+      lotSeat = null;
+      lotRacePreview_();                            // 重畫一次就看得到新位置
+    }
+
     function lotRacePreview_() {
       lotDisposeRace_();
       var cv = document.getElementById('lot-race');
@@ -10652,7 +10683,14 @@
       }
       var rec = { frames: frames, n: n, steps: 1, finAt: finAt, rank: rank, order: [],
                   killAt: null, map: map };
-      var labels = view.shown.map(function (b) { return { name: b.owner, color: b.color }; });
+      /* 照座位表貼名字。view.shown 是一個人的球排在一起的，
+         直接貼上去就是一條一條的色塊。 */
+      var seats = lotSeatOrder_(n);
+      var labels = new Array(n);
+      for (var q = 0; q < n; q++) {
+        var sb = view.shown[seats[q]];
+        labels[q] = sb ? { name: sb.owner, color: sb.color } : { name: '', color: '#888' };
+      }
 
       var st = { cv: cv, ctx: cv.getContext('2d'), rec: rec, labels: labels,
                  preview: true, t0: performance.now(), camY: -6, raf: 0 };
