@@ -9535,10 +9535,27 @@
        命運轉輪 72 顆跑到七十幾秒是正常的。實測 80 輪最久 77.5 秒，
        上限留到 180 秒才不會差最後那一顆。
        記憶體是 maxSteps×n×2 個 float，180 秒×72 顆約 6 MB。 */
-    var LOT_DRAIN_MAX_S = 180;
-    var LOT_FF_RATE = 4;          // 「最後到的」前半段快轉幾倍
-    var LOT_FF_LEAD = 2;          // 快轉到第一個中獎的前幾秒就回到原速
+    var LOT_DRAIN_MAX_S = 240;
     var LOT_MINI_W = 54;          // 左邊那條小地圖多寬（px）
+
+    /* 接近終點放慢。原站 _calcTimeScale()：鏡頭盯的那一顆進到
+       zoomY 附近就把時間壓到最慢 0.2 倍，離開再放回 1 倍。
+       我們是「一步錄一幀、固定 60fps 播回去」，所以放慢做在物理的 dt 上，
+       跟他一樣（他是牆上時間每步固定 10ms，世界時間乘 timeScale）。
+       全程不加快 —— 這是整場唯一會動到播放速度的東西。 */
+    var LOT_SLOW_MIN = 0.2;       // 最慢放到幾倍
+    var LOT_SLOW_NEAR = 5;        // 離 zoomY 幾格以內開始放慢
+
+    /* 彈珠互推。原站的 Impact 技能：每顆各自有冷卻，冷卻到了擲一次骰，
+       中了就把周圍十格內的彈珠全部推開。權重都一樣的時候
+       冷卻 = 1000 + (1 - 0.1) × 4000 = 4600 毫秒、機率 = 0.2 × 0.1。
+       力道是定值 —— 他 Normalize() 之後才算衰減，算出來永遠是
+       (1 - 1/10)² × 5 = 4.05。那是他的行為，照搬。 */
+    var LOT_SKILL_COOL = 4600;    // 每顆隔多久擲一次骰（毫秒）
+    var LOT_SKILL_RATE = 0.02;    // 擲中的機率
+    var LOT_IMPACT_R = 10;        // 推得到多遠（世界單位）
+    var LOT_IMPACT_P = 4.05;      // 推多大力
+    var LOT_IMPACT_MS = 500;      // 推開的那圈漣漪畫多久
 
     /* 檯面上最多幾顆彈珠。再多就看不清名字了，而且整場要先在背景算完，
        彈珠愈多算愈久 —— 手機的 CPU 大概是桌機的三到五分之一，給少一點。
@@ -9562,7 +9579,7 @@
 
     var LOT_MAPS = [
       { id: 'wheel', name: '命運轉輪', note: '一路向下的窄道，閘門一個接一個',
-        goalY: 111, vx0: 0, vx1: 25.5, ents: [
+        goalY: 111, zoomY: 106.75, vx0: 0, vx1: 25.5, ents: [
         ["p",0,0,[[16.5,-300],[9.25,-300],[9.25,8.5],[2,19.25],[2,26],[9.75,30],[9.75,33.5],[1.25,41],[1.25,53.75],[8.25,58.75],[8.25,63],[9.25,64],[8.25,65],[8.25,99.25],[15.1,106.75],[15.1,111.75]]],
         ["p",0,0,[[16.5,-300],[16.5,9.25],[9.5,20],[9.5,22.5],[17.5,26],[17.5,33.5],[24,38.5],[19,45.5],[19,55.5],[24,59.25],[24,63],[23,64],[24,65],[24,100.5],[16,106.75],[16,111.75]]],
         ["p",0,0,[[12.75,37.5],[7,43.5],[7,49.75],[12.75,53.75],[12.75,37.5]]],
@@ -9586,7 +9603,7 @@
         ["b",20,75,2,0.1,0,-3.5,0,1,0],["b",24,75,2,0.1,0,3.5,0,1,0],["b",14,106.75,2,0.1,0,-1.2,0,1,0]
       ] },
       { id: 'bubble', name: '泡泡', note: '撞到就破的泡泡，自己撞出一條路',
-        goalY: 83, vx0: 3, vx1: 21, ents: [
+        goalY: 83, zoomY: 78, vx0: 3, vx1: 21, ents: [
         ["p",10.375,-108.5,[[6.125,-191.5],[-1.125,-191.5],[-1.125,108.5],[-1.125,151.5],[-6.125,158.5],[-1.125,161.5],[-1.125,179.5],[-0.9128679656440362,179.7498817789222],[-1.125,179.9997635578444],[-1.125,183.5],[1.625,188.5],[1.625,191.5]]],
         ["p",16.25,-108.5,[[0.25,-191.5],[0.25,158.5],[3.25,162.5],[2.25,164.5],[3.25,166.5],[0.25,169.5],[0.25,179.5],[0.03786796564403616,179.75925677892224],[0.25,179.9997635578444],[0.25,183.5],[-3.25,188.5],[-3.25,191.5]]],
         ["p",16.5,55.75,[[0,-3.25],[1,-1.75],[0,0.25],[1,2.25],[0,3.25],[-1,0.25],[0,-3.25]]],
@@ -9622,7 +9639,7 @@
         ["c",15.828283102570442,62.59581680393866,0.5,0,1.5,0,1]
       ] },
       { id: 'pots', name: '聚寶盆', note: '層層漏斗，加上滿滿的撥桿',
-        goalY: 91, vx0: 0.5, vx1: 25.5, ents: [
+        goalY: 91, zoomY: 92.5, zones: [[13, 77, 8, 10]], vx0: 0.5, vx1: 25.5, ents: [
         ["p",0,0,[[17,-300],[9,-300],[9,8.5],[2,15],[6,61.5]]],
         ["p",0,0,[[7,67.2],[9,85.2],[8,84.9],[6,84.6],[5,78.6],[4,66.6],[7,67.2]]],
         ["p",0,0,[[17,-300],[17,8.5],[24,15],[20,61.5]]],
@@ -9641,7 +9658,7 @@
         ["b",23.75,69.6,2,0.1,0,10,0,1,0],["b",24,66.6,2,0.1,0,10,0,1,0]
       ] },
       { id: 'night', name: '夜路', note: '最長的一張，兩百多顆釘子滑到底',
-        goalY: 248, vx0: 1, vx1: 22, ents: [
+        goalY: 248, zoomY: 234.5, vx0: 1, vx1: 22, ents: [
         ["b",2,0,1,800,0,0,0,0,0],["b",21,0,1,800,0,0,0,0,0],["b",4,25,0.2,0.2,-45,0,1,0,0],
         ["b",4,30,0.2,0.2,-45,0,0,0,0],["b",4,35,0.2,0.2,-45,0,0,0,0],["b",4,40,0.2,0.2,-45,0,0,0,0],
         ["b",9,25,0.2,0.2,-45,0,0,0,0],["b",9,30,0.2,0.2,-45,0,0,0,0],["b",9,35,0.2,0.2,-45,0,0,0,0],
@@ -9875,9 +9892,32 @@
       return { world: world, ents: ents };
     }
 
+    /* 這一步要放慢幾倍。照原站 _calcTimeScale()：
+       鏡頭盯的那一顆離 zoomY 愈近愈慢，最慢 0.2 倍；
+       有「慢動作區」的地圖（聚寶盆）改看它有沒有進到那塊方框裡。
+       只剩一顆的時候不放慢 —— 沒有對手就沒有緊張感，只是在拖時間。 */
+    function lotRaceSlow_(map, tx, ty, live) {
+      if (live < 2 || ty == null) return 1;
+      if (map.zones) {
+        var best = 0;
+        for (var z = 0; z < map.zones.length; z++) {
+          var Z = map.zones[z], hw = Z[2] / 2, hh = Z[3] / 2;
+          if (hw <= 0 || hh <= 0) continue;
+          var r = 1 - Math.max(Math.abs(tx - Z[0]) / hw, Math.abs(ty - Z[1]) / hh);
+          if (r > best) best = r;
+        }
+        return best > 0 ? Math.max(LOT_SLOW_MIN, 1 - best) : 1;
+      }
+      var d = Math.abs(map.zoomY - ty);
+      if (d < LOT_SLOW_NEAR && ty > map.zoomY - 6) {
+        return Math.max(LOT_SLOW_MIN, d / LOT_SLOW_NEAR);
+      }
+      return 1;
+    }
+
     /* 在背景把整場算完。算完才知道誰第幾個到，才貼得上名字、才寫得進紀錄。
        分段跑（一次 300 步）讓畫面不要整個凍住。 */
-    function lotRaceSimulate_(b, map, n, need, onProgress, drain) {
+    function lotRaceSimulate_(b, map, n, need, onProgress, drain, wins) {
       var built = lotRaceBuild_(b, map), world = built.world, ents = built.ents;
       var getPointer = b.getPointer;
       var at = lotRaceStart_(n), marbles = [];
@@ -9901,9 +9941,12 @@
       for (i = 0; i < ents.length; i++) killAt[i] = -1;
       var lx = new Float64Array(n), ly = new Float64Array(n), stuckMs = new Float64Array(n);
       var bestY = new Float64Array(n), flatMs = new Float64Array(n);
+      /* 互推的冷卻。起始時間隨機散開，不然三十顆會在同一幀一起擲骰。 */
+      var coolMs = new Float64Array(n), hits = [];
       for (i = 0; i < n; i++) {
         var p0 = marbles[i].GetPosition();
         lx[i] = p0.x; ly[i] = p0.y; bestY[i] = p0.y;
+        coolMs[i] = LOT_SKILL_COOL * Math.random();
       }
       var live = n, step = 0, stopAt = maxSteps, dt = 1 / LOT_RACE_HZ;
       var dead = [], goal = map.goalY;
@@ -9915,13 +9958,54 @@
         return false;
       }
 
+      /* 還要不要放慢。最先到的看「中獎的那幾顆到了沒」，
+         最後到的看「是不是只剩最後那幾顆」。勝負揭曉之後就是收尾，
+         每一顆都演一次慢動作的話整場會拖到沒人想看。 */
+      var slowN = Math.max(1, wins || 1);
+      function gateSlow() {
+        return drain ? (live <= slowN + 2) : (order.length < slowN);
+      }
+
       return new Promise(function (resolve) {
         function chunk() {
           var end = Math.min(stopAt, maxSteps, step + 300);
           for (; step < end; step++) {
             for (var d = 0; d < dead.length; d++) world.DestroyBody(dead[d]);
             dead = [];
-            world.Step(dt, 6, 2);
+            /* 接近終點放慢。盯的是鏡頭盯的那一顆（最先到的看領頭，
+               最後到的看隊伍尾巴），跟畫面上看到的是同一顆。
+               勝負揭曉之後就不再放慢，剩下的人下去不用演。 */
+            var ts = 1;
+            if (gateSlow()) {
+              var ty = null, tx = 0, pt;
+              for (var g = 0; g < n; g++) {
+                if (finAt[g] >= 0) continue;
+                pt = marbles[g].GetPosition();
+                if (ty === null || (drain ? pt.y < ty : pt.y > ty)) { ty = pt.y; tx = pt.x; }
+              }
+              ts = lotRaceSlow_(map, tx, ty, live);
+            }
+            world.Step(dt * ts, 6, 2);
+            /* 互推。每顆各自冷卻，冷卻到了擲一次骰，中了就把十格內的
+               全部推開。推的是別人，自己不動 —— 原站就是這樣。 */
+            for (var si = 0; si < n; si++) {
+              if (finAt[si] >= 0) continue;
+              coolMs[si] -= dt * 1000;          // 冷卻算的是牆上時間，不吃放慢
+              if (coolMs[si] > 0) continue;
+              coolMs[si] = LOT_SKILL_COOL;
+              if (Math.random() >= LOT_SKILL_RATE) continue;
+              var pi = marbles[si].GetPosition(), ix = pi.x, iy = pi.y;
+              hits.push(step, si);
+              for (var sk = 0; sk < n; sk++) {
+                if (sk === si || finAt[sk] >= 0) continue;
+                var pk = marbles[sk].GetPosition();
+                var vx = pk.x - ix, vy = pk.y - iy, L2 = vx * vx + vy * vy;
+                if (L2 >= LOT_IMPACT_R * LOT_IMPACT_R || L2 < 1e-9) continue;
+                var L = Math.sqrt(L2);
+                marbles[sk].ApplyLinearImpulseToCenter(
+                  new b.b2Vec2(vx / L * LOT_IMPACT_P, vy / L * LOT_IMPACT_P), true);
+              }
+            }
             // 碰到就碎的泡泡。少了這段 BubblePop 整張圖一顆都下不去
             for (var q = 0; q < ents.length; q++) {
               if (killAt[q] >= 0 || !map.ents[q][map.ents[q][0] === 'b' ? 9 : 7]) continue;
@@ -9947,9 +10031,11 @@
                 world.DestroyBody(m);
                 continue;
               }
-              // 他原本的看門狗：完全不動超過 5 秒就隨機踢一腳
+              /* 他原本的看門狗：完全不動超過 5 秒就隨機踢一腳。
+                 門檻要跟著放慢一起縮（他寫的是 1e-5 × timeScale²）——
+                 慢動作的時候每一幀本來就走得少，不縮的話會被誤判成卡住。 */
               var dx = lx[j] - p.x, dy = ly[j] - p.y;
-              if (dx * dx + dy * dy < 0.00001) {
+              if (dx * dx + dy * dy < 0.00001 * ts * ts) {
                 stuckMs[j] += dt * 1000;
                 if (stuckMs[j] > 5000) {
                   m.ApplyLinearImpulseToCenter(
@@ -9989,7 +10075,7 @@
                掛著一個勾出現在名次表上。 */
             order.forEach(function (slot, k) { rank[slot] = k; });
             resolve({ frames: frames, n: n, steps: step, finAt: finAt, order: order,
-                      rank: rank, killAt: killAt, map: map });
+                      rank: rank, killAt: killAt, hits: hits, map: map });
             return;
           }
           setTimeout(chunk, 0);
@@ -10134,6 +10220,27 @@
         ctx.fillRect(-e[3] * s, -e[4] * s, e[3] * 2 * s, e[4] * 2 * s);
         ctx.strokeRect(-e[3] * s, -e[4] * s, e[3] * 2 * s, e[4] * 2 * s);
         ctx.restore();
+      }
+
+      /* 被推開的那一下畫一圈漣漪（原站的 Impact 特效：半秒內從 0 擴到
+         十格，愈大愈淡）。不畫的話畫面上就是彈珠突然自己飛出去，很像壞掉。 */
+      if (rec.hits && rec.hits.length) {
+        var hf = LOT_IMPACT_MS / 1000 * LOT_RACE_HZ;
+        for (i = 0; i < rec.hits.length; i += 2) {
+          var hs = rec.hits[i];
+          if (f < hs || f > hs + hf) continue;
+          var hb = hs * n * 2 + rec.hits[i + 1] * 2;
+          var age = (f - hs) / hf;
+          ctx.save();
+          ctx.globalAlpha = 1 - age * age;
+          ctx.strokeStyle = '#99BBDD';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(SX(rec.frames[hb]), SY(rec.frames[hb + 1]),
+                  age * LOT_IMPACT_R * s, 0, 6.2832);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // 彈珠
@@ -10324,8 +10431,7 @@
         run.sort(function (a, b) { return a.y - b.y; });  // y 愈小離終點愈遠，排前面
         list = list.concat(run.slice(0, 7).map(function (o) { return { i: o.i, in: false }; }))
                    .slice(0, 8);
-        head = '最後 ' + st.slots.length + ' 顆中獎｜還沒到 ' + run.length + ' 顆' +
-               (st.ffNow ? '・快轉中' : '');
+        head = '最後 ' + st.slots.length + ' 顆中獎｜還沒到 ' + run.length + ' 顆';
       } else {
         done.sort(function (a, b) { return rec.rank[a] - rec.rank[b]; });
         run.sort(function (a, b) { return b.y - a.y; });  // y 愈大離終點愈近
@@ -10367,17 +10473,12 @@
       if (!cv || !cv.getContext) { dumpRest(0); return; }
       var st = { cv: cv, ctx: cv.getContext('2d'), rec: rec, labels: labels,
                  t: performance.now(), f: 0, shown: 0, camY: null, raf: 0,
-                 slots: slots, last: last, ffNow: false };
+                 slots: slots, last: last };
       lotRace = st;
       var can = slots.length;
-      /* 「最後到的」整場要跑四十秒到一分多（實測最久 77 秒），
-         而且前面那一大段是不會中獎的人在下去，沒什麼好看的。
-         所以快轉到第一個中獎的快要到之前 LOT_FF_LEAD 秒，再回到原速。
-         只有這個玩法會快轉；最先到的本來就是一開始就在看中獎的人。 */
-      var ffTo = 0;
-      if (last && can) {
-        ffTo = Math.max(0, rec.finAt[slots[0]] - LOT_FF_LEAD * LOT_RACE_HZ);
-      }
+      /* 全程原速，一次都不快轉 —— 彈珠自然掉下去才有得看。
+         唯一會動到速度的是「接近終點放慢」，而那個在算的時候就錄進去了
+         （物理的 dt 乘上倍率），這裡照幀播回去就是原站的節奏。 */
 
       function tick() {
         if (lotRace !== st) return;                     // 已經被換掉或拆掉了
@@ -10386,8 +10487,7 @@
            整場就直接跳到結果，中獎過程全沒看到。累加的會停在原地等人回來。
            一次最多補 0.1 秒，不然離開久一點回來會瞬間快轉一大段。 */
         var now = performance.now();
-        st.ffNow = st.f < ffTo;
-        st.f += Math.min(0.1, (now - st.t) / 1000) * LOT_RACE_HZ * (st.ffNow ? LOT_FF_RATE : 1);
+        st.f += Math.min(0.1, (now - st.t) / 1000) * LOT_RACE_HZ;
         st.t = now;
         var f = Math.min(rec.steps - 1, Math.floor(st.f));
         lotRaceDraw_(st, f);
@@ -10550,7 +10650,7 @@
         say('排跑道…');
         return lotRaceSimulate_(b2, map, n, last ? n : picks.length, function (pct) {
           say('排跑道… ' + pct + '%');
-        }, last).then(function (rec) {
+        }, last, picks.length).then(function (rec) {
           if (loading) loading.style.display = 'none';
           var slots = lotWinSlots_(rec, picks.length, last);
           lotRacePlay_(rec, lotRaceLabels_(rec, view.shown, picks, slots), picks,
