@@ -10131,6 +10131,36 @@
       st.w = w; st.h = h; st.dpr = r;
     }
 
+    /* 每個實體在世界座標上的上下緣，用來判斷「要不要畫」。
+       一定要用真正的上下緣，不能拿中心點去比：夜路的左右牆是一塊
+       中心在 y=0、半高 800 的方塊，泡泡的左右牆是一條從 -300 拉到 83 的
+       折線 —— 拿中心（或折線的錨點）去比，鏡頭往下走一點整面牆就不見了。
+       算一次存在地圖上，之後每一幀直接查。 */
+    function lotRaceExt_(map) {
+      if (map.__ext) return map.__ext;
+      var ext = [];
+      for (var i = 0; i < map.ents.length; i++) {
+        var e = map.ents[i], lo, hi, y;
+        if (e[0] === 'p') {
+          lo = hi = e[2] + e[3][0][1];
+          for (var k = 1; k < e[3].length; k++) {
+            y = e[2] + e[3][k][1];
+            if (y < lo) lo = y;
+            if (y > hi) hi = y;
+          }
+        } else if (e[0] === 'c') {
+          lo = e[2] - e[3]; hi = e[2] + e[3];
+        } else {
+          // 會轉的方塊轉起來佔到對角線那麼遠，用對角線才不會轉一半被切掉
+          var r = Math.sqrt(e[3] * e[3] + e[4] * e[4]);
+          lo = e[2] - r; hi = e[2] + r;
+        }
+        ext.push(lo, hi);
+      }
+      map.__ext = ext;
+      return ext;
+    }
+
     /* 畫面。世界的 y 是往下的（跟 Box2D 一致），螢幕的 y 也是往下，
        所以這裡不做任何上下翻轉 —— 角度直接用，不用取負號。
        y 愈大＝愈接近終點，終點是 map.goalY 那一條線。 */
@@ -10186,14 +10216,16 @@
          角速度固定，角度就是「起始角 ＋ 角速度 × 時間」算得出來。
          預覽沒有幀數可以換算，所以時間從外面傳進來。 */
       var t = (tSec == null) ? f / LOT_RACE_HZ : tSec;
+      var ext = lotRaceExt_(map);
       ctx.lineWidth = 1.2;
       for (i = 0; i < map.ents.length; i++) {
         var e = map.ents[i];
         // 碎掉的泡泡就不要再畫了
         if (rec.killAt && rec.killAt[i] >= 0 && f >= rec.killAt[i]) continue;
+        // 畫面外的不畫。比的是真正的上下緣，不是中心點（見 lotRaceExt_）
+        if (SY(ext[i * 2 + 1]) < -40 || SY(ext[i * 2]) > h + 40) continue;
         var ey = SY(e[2]), ex = SX(e[1]);
         if (e[0] === 'p') {
-          if (ey < -4000 || ey > h + 4000) continue;
           ctx.strokeStyle = '#C8A165';
           ctx.beginPath();
           for (var k = 0; k < e[3].length; k++) {
@@ -10203,7 +10235,6 @@
           ctx.stroke();
           continue;
         }
-        if (ey < -220 || ey > h + 220) continue;        // 畫面外的不畫
         if (e[0] === 'c') {
           var spin = e[6];
           ctx.fillStyle = spin ? 'rgba(200, 161, 101, .35)' : 'rgba(107, 16, 35, .55)';
