@@ -1676,7 +1676,10 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
       period,
       entrants: num(rec?.entrants),
       total_balls: num(rec?.totalBalls),
-      score_kind: rec?.scoreKind === "score" ? "score" : "total",
+      // total＝總分　score＝只看出勤分　perfect＝全勤（全到的人各一顆球）
+      score_kind: (rec?.scoreKind === "score" || rec?.scoreKind === "perfect")
+        ? rec.scoreKind
+        : "total",
       pool_desc: String(rec?.poolDesc ?? "").slice(0, 500),
     };
     const rows = winners.map((w) => ({

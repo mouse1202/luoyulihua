@@ -8431,15 +8431,25 @@
       return (m <= cm) ? y : y - 1;
     }
 
+    function lotScoreKindName_() {
+      if (lotSel.scoreKind === 'perfect') return '全勤';
+      if (lotSel.scoreKind === 'score') return '出勤分';
+      return '總分';
+    }
+
+    /* 期別＝月份＋計分方式。計分方式也要算進去，因為那是不同的獎：
+       全勤獎的人只有一顆球，如果跟總分抽獎共用一本帳，總分那邊抽中過
+       就等於自動失去全勤獎資格 —— 沒有人會想要這種規則。 */
     function lotPeriod_() {
-      if (!lotSel.months.length) return '全部月份';
+      var kind = lotScoreKindName_();
+      if (!lotSel.months.length) return '全部月份・' + kind;
       return lotSel.months.slice()
         .sort(function (a, b) { return a - b; })
         .map(function (m) {
           if (!m) return '看不出月份';
           var mm = m < 10 ? '0' + m : String(m);
           return lotMonthYear_(m) + '-' + mm;
-        }).join('、');
+        }).join('、') + '・' + kind;
     }
 
     /* 進來預設停在哪個月。不能停在「全部月份」—— 那等於把好幾個月混成
@@ -8583,13 +8593,21 @@
         var squad = m.squad || SQUAD_DEFAULT;
         if (lotSel.squads.length && lotSel.squads.indexOf(squad) < 0) return;
         var c = statsCount_(m, idx, vidx);
-        var raw = (lotSel.scoreKind === 'score') ? c.score : c.total;
+        /* 全勤：勾選的場次全到就一顆球，沒全到就沒有。不管幾場都是一顆。
+           100% 的定義直接用出勤率那一頁的 —— c.due 是分母（出勤＋請假＋
+           臨時請假＋黃牌＋藍牌，X 不算），present === due 就是全勤。
+           due 是 0 代表這些場次他一場都不算（整排 X，例如那時還沒入幫），
+           那不是全勤，是沒資料，所以不給球。 */
+        var raw = (lotSel.scoreKind === 'perfect')
+          ? ((c.due > 0 && c.present === c.due) ? 1 : 0)
+          : (lotSel.scoreKind === 'score') ? c.score : c.total;
         var base = Math.max(0, raw);                       // 分數換算的球，還沒扣
         /* 抽掉的球扣在這裡。扣不到負的：有人分數後來被調低，可能比已經
            抽掉的還少，那就當 0 顆 —— 不會倒扣，也不會變成負的機會。 */
         var spent = Math.min(base, Math.max(0, lotSpent[m.name] || 0));
         var balls = base - spent;
-        rows.push({ name: m.name, squad: squad, balls: balls, raw: raw, base: base, spent: spent });
+        rows.push({ name: m.name, squad: squad, balls: balls, raw: raw, base: base, spent: spent,
+                    present: c.present, due: c.due });
         total += balls;
         spentTotal += spent;
         if (balls > 0) entrants++;
@@ -8646,7 +8664,7 @@
     function lotPoolDesc_() {
       var labels = Object.keys(lotSel.labels);
       var parts = [];
-      parts.push(lotSel.scoreKind === 'score' ? '出勤分' : '總分');
+      parts.push(lotScoreKindName_());
       parts.push(lotSel.squads.length ? lotSel.squads.join('／') : '全部身分組');
       parts.push(lotSel.months.length
         ? lotSel.months.map(function (m) { return m ? m + '月' : '看不出月份'; }).join('、')
@@ -8862,11 +8880,16 @@
         '<div class="st-chips">' +
         statsChip_(lotSel.scoreKind === 'total', "lotPickScoreKind('total')", '總分') +
         statsChip_(lotSel.scoreKind === 'score', "lotPickScoreKind('score')", '只看出勤分') +
+        statsChip_(lotSel.scoreKind === 'perfect', "lotPickScoreKind('perfect')", '全勤') +
         '</div><div class="st-bar-note" style="margin-top:6px">' +
         (lotSel.scoreKind === 'total'
-          ? '總分 ＝ 出勤分 ＋ 影片分 ＋ 指揮分'
-          : '出勤分 ＝ 出勤 ×(+1) ＋ 黃牌 ×(-1)') +
-        '，跟出勤率那一頁同一個算法。</div></div>';
+          ? '總分 ＝ 出勤分 ＋ 影片分 ＋ 指揮分，跟出勤率那一頁同一個算法。'
+          : lotSel.scoreKind === 'score'
+            ? '出勤分 ＝ 出勤 ×(+1) ＋ 黃牌 ×(-1)，跟出勤率那一頁同一個算法。'
+            : '勾選的場次全部出勤的人，不管幾場都只有一顆球；' +
+              '沒有 100% 的人沒有球。請假、臨時請假、黃牌、藍牌都算破功，' +
+              'X 不算在內 —— 跟出勤率那一頁的 100% 是同一回事。') +
+        '</div></div>';
 
       return html;
     }
@@ -8889,15 +8912,27 @@
                 '<span class="lot-row-name">' + escapeBattleHtml(r.name) + '</span>' +
                 '<span class="lot-row-balls">' + r.balls + ' 顆' +
                 (r.spent ? '（抽掉 ' + r.spent + '）' : '') +
-                (r.raw < 0 ? '（' + r.raw + ' 分）' : '') + '</span>' +
+                /* 全勤模式只看得到 0 或 1 顆，不附上到了幾場的話，
+                   沒球的人完全不知道自己是差一場還是差五場。 */
+                (lotSel.scoreKind === 'perfect'
+                  ? '（' + r.present + '/' + r.due + '）'
+                  : (r.raw < 0 ? '（' + r.raw + ' 分）' : '')) + '</span>' +
               '</div>';
             }).join('') + '</div>'
           : '<div class="st-bar-note">這些條件下沒有人</div>') +
         '<div class="lot-note">' +
-          '<b>一分 ＝ 一顆球。</b>' +
-          '分數就是出勤率那一頁的' + (lotSel.scoreKind === 'score' ? '出勤分' : '總分') +
-          '，同一份資料、同一個算法，兩頁對得起來。<br>' +
-          '扣到負分的人算 0 顆：不會被踢出清單，但抽不到他。<br>' +
+          (lotSel.scoreKind === 'perfect'
+            ? '<b>全勤 ＝ 一顆球，其他人沒有球。</b>' +
+              '勾選的場次全部出勤才算全勤，不管幾場都只有一顆 —— ' +
+              '這個獎比的是有沒有全到，不是到幾場。' +
+              '請假、臨時請假、黃牌、藍牌都算破功；X 不算在內。' +
+              '名字後面的括號是「到了幾場 / 該到幾場」，' +
+              '跟出勤率那一頁的 100% 是同一回事。<br>' +
+              '整排都是 X 的人（例如那時還沒入幫）算沒資料，不是全勤，沒有球。<br>'
+            : '<b>一分 ＝ 一顆球。</b>' +
+              '分數就是出勤率那一頁的' + lotScoreKindName_() +
+              '，同一份資料、同一個算法，兩頁對得起來。<br>' +
+              '扣到負分的人算 0 顆：不會被踢出清單，但抽不到他。<br>') +
           '<b>抽到就扣一顆。</b>有 4 顆的人被抽中一次之後剩 3 顆，' +
           '下一輪的機會真的就少一顆。扣掉的球存在資料庫裡，' +
           '換電腦、換人開看到的都是同一份。<br>' +
