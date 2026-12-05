@@ -2684,6 +2684,9 @@
     .lot-map:hover { color: #E8C9A0; border-color: #C8A165; }
     .lot-map.on { color: #FFD98A; border-color: #C8A165; background: rgba(200, 161, 101, .14); }
     .lot-maps-note { font-size: 12.5px; color: #8E7260; }
+    /* 強迫換行用的空元素。地圖一排、中獎方式一排，兩組各自帶自己的說明；
+       讓它們自然折行的話，說明會黏到下一組的標題旁邊，看不出在講誰。 */
+    .lot-maps-br { flex: 1 0 100%; height: 0; margin: 3px 0 0; }
     .lot-machine canvas { display: block; width: 100%; height: 100%; }
     .lot-loading {
       position: absolute; inset: 0; display: flex; align-items: center;
@@ -9533,6 +9536,13 @@
        不擋的話 70 幾顆就只是一起自由落體，七秒到底、名次全擠在一起，
        根本看不出在比什麼 —— 第一版就是這樣，重畫過。 */
     var LOT_SEG_TH = 1.4;         // 牆的厚度。太薄會被高速的彈珠穿過去
+    var LOT_DRAIN_FROM = 6;       // 「最後到的」算到第幾秒開始掃場
+    /* 「最後到的」要等整檯清空，比「最先到的」耗得久：
+       轉輪 72 顆跑到四十好幾秒是正常的，六十秒封頂會差那一顆。
+       記憶體是 maxSteps×n×2 個 float，九十秒×72 顆也只有 3 MB。 */
+    var LOT_DRAIN_MAX_S = 90;
+    var LOT_FF_RATE = 4;          // 「最後到的」前半段快轉幾倍
+    var LOT_FF_LEAD = 2;          // 快轉到第一個中獎的前幾秒就回到原速
 
     // 轉輪：每一層只有一個洞，洞口擺一根轉棒當閘門
     function lotMapWheel_(h) {
@@ -9579,7 +9589,13 @@
         // 出口下面錯開一塊板，掉下來要先彈一下才找得到下一個漏斗
         P.push(lotSeg_(g - 4.5, y - 5.2, g + 4.5, y - 6.4, T));
       }
-      P.push({ k: 'spin', x: 0, y: h - 140, w: 11, h: 1.2, a0: 0, sp: 2.4 });
+      /* 攪拌棒的位置要避開漏斗口。本來是 (0, h-140) 長 11，
+         掃過的圓半徑 5.5 剛好就是最下面那道漏斗口的位置，
+         等於一直在封出口：實測 72 顆整檯跑到最後會卡 18～23 顆，
+         把它搬開之後三輪都是全部下來、一顆不卡。
+         現在擺在擋板跟下一道漏斗之間的空檔，而且長度減到 6（半徑 3），
+         怎麼轉都碰不到 ±5.5 的出口。漏斗口別再擺東西。 */
+      P.push({ k: 'spin', x: 0, y: h - 81, w: 6, h: 1.2, a0: 0, sp: 2.4 });
       return P;
     }
 
@@ -9605,12 +9621,39 @@
       { id: 'night', name: '夜路',   note: '長斜坡來回滑，最後擠終點',     h: 170, build: lotMapNight_ }
     ];
     var lotRaceMap = 'wheel';
+    /* 中獎的是最先到的還是最後到的。
+       這個設定「不碰公平性」：誰中獎從頭到尾都是 lotteryDraw 裡那段 crypto
+       抽的，跑道是整場算完之後才掛名字的。最先／最後的差別只是
+       「把抽中的名字貼在前幾條還是後幾條跑道上」，兩邊機率一模一樣。
+       真正的差別在成本：最後到的必須等整檯都下來才知道是誰，
+       所以要多算幾十秒（LOT_DRAIN_MAX_S），播放也得快轉。 */
+    var lotRaceWin = 'first';
+
+    /* 抽中的人掛在哪幾條跑道上。回傳的順序照到達順序排，
+       播放那邊才能「每有一顆進終點就報一個名字」，報的順序＝抽出來的順序。 */
+    function lotWinSlots_(rec, k, last) {
+      var o = rec.order;
+      k = Math.min(k, o.length);
+      return last ? o.slice(o.length - k) : o.slice(0, k);
+    }
+
+    var LOT_WINS = [
+      { id: 'first', name: '最先到的', note: '先擠進終點的中獎，抽幾顆就跑到第幾顆為止' },
+      { id: 'last',  name: '最後到的', note: '要等整檯都下來才知道是誰，前半段會快轉' }
+    ];
 
     function lotMapDef_() {
       for (var i = 0; i < LOT_MAPS.length; i++) {
         if (LOT_MAPS[i].id === lotRaceMap) return LOT_MAPS[i];
       }
       return LOT_MAPS[0];
+    }
+
+    function lotWinDef_() {
+      for (var i = 0; i < LOT_WINS.length; i++) {
+        if (LOT_WINS[i].id === lotRaceWin) return LOT_WINS[i];
+      }
+      return LOT_WINS[0];
     }
 
     function lotRenderMaps_() {
@@ -9621,7 +9664,14 @@
           return '<button type="button" class="lot-map' + (m.id === lotRaceMap ? ' on' : '') +
             '" onclick="lotPickMap(\'' + m.id + '\')">' + escapeBattleHtml(m.name) + '</button>';
         }).join('') +
-        '<span class="lot-maps-note">' + escapeBattleHtml(lotMapDef_().note) + '</span>';
+        '<span class="lot-maps-note">' + escapeBattleHtml(lotMapDef_().note) + '</span>' +
+        '<span class="lot-maps-br"></span>' +
+        '<span class="lot-maps-label">中獎的是</span>' +
+        LOT_WINS.map(function (v) {
+          return '<button type="button" class="lot-map' + (v.id === lotRaceWin ? ' on' : '') +
+            '" onclick="lotPickWin(\'' + v.id + '\')">' + escapeBattleHtml(v.name) + '</button>';
+        }).join('') +
+        '<span class="lot-maps-note">' + escapeBattleHtml(lotWinDef_().note) + '</span>';
     }
 
     function lotPickMap(id) {
@@ -9632,6 +9682,14 @@
       var win = document.getElementById('lot-win');
       if (win) { win.classList.remove('on'); win.innerHTML = ''; }
       lotRacePreview_();            // 馬上換畫面，換地圖就是要立刻看到長怎樣
+    }
+
+    /* 只換「最先／最後」不用重畫檯面：地圖沒變，起點也沒變，
+       差別整個在算完之後才發生。所以不動預覽，中獎結果也不會被洗掉。 */
+    function lotPickWin(id) {
+      if (lotBusy || lotRaceWin === id) return;      // 跑到一半不給換
+      lotRaceWin = id;
+      lotRenderMaps_();
     }
 
     /* 彈珠台只要物理，不要 three —— 3D 機台那 130 KB 的繪圖庫用不到。
@@ -9693,7 +9751,7 @@
 
        一次算完會卡住畫面（70 顆 × 3000 步），所以切成一塊一塊，
        每塊中間還給瀏覽器喘一口氣，載入文字也才跑得動。 */
-    function lotRaceSimulate_(CANNON, map, n, need, onProgress) {
+    function lotRaceSimulate_(CANNON, map, n, need, onProgress, drain) {
       var world = new CANNON.World({ gravity: new CANNON.Vec3(0, -24, 0) });
       /* 這裡「不要」用 SAPBroadphase。彩球機台用它是因為有一千多顆球，
          但在這張地圖上它會整個漏掉：彈珠從頭到尾穿過每一道牆直接掉到底，
@@ -9737,12 +9795,14 @@
         marbles.push(b);
       }
 
-      var maxSteps = LOT_RACE_HZ * LOT_RACE_MAX_S;
+      var maxSteps = LOT_RACE_HZ * (drain ? LOT_DRAIN_MAX_S : LOT_RACE_MAX_S);
       var frames = new Float32Array(maxSteps * n * 2);
       var finAt = new Int32Array(n), order = [], stuckY = new Float32Array(n);
       for (i = 0; i < n; i++) finAt[i] = -1;
       var step = 0, stopAt = maxSteps, dt = 1 / LOT_RACE_HZ;
       var edge = W / 2 - LOT_RACE_R;
+      var live = n;                                   // 還在路上的顆數
+      var flushFrom = -1;
 
       return new Promise(function (resolve) {
         function chunk() {
@@ -9777,13 +9837,45 @@
                  真的發生了也不能讓它變成第一名 —— 它根本沒跑完全程。
                  收掉是為了別讓它一路往下掉，把鏡頭跟名次都帶走。 */
               if (Math.abs(m.position.x) > W / 2 + 1 || m.position.y < -6) {
-                finAt[j] = step; world.removeBody(m);
+                finAt[j] = step; world.removeBody(m); live--;
                 continue;
               }
               if (m.position.y <= 0 && Math.abs(m.position.x) <= 3) {
-                finAt[j] = step; order.push(j);
+                finAt[j] = step; order.push(j); live--;
                 world.removeBody(m);              // 到終點就收走，不要擋住後面的
-                if (order.length === need) stopAt = Math.min(maxSteps, step + 36);
+                if (order.length >= need) stopAt = Math.min(maxSteps, step + 36);
+              }
+            }
+            /* 全部都下去了就收工。「最後到的中獎」的 need 是全部顆數，
+               但掉出場外的不算到達，order 永遠湊不滿 ——
+               只看 order 的話會白跑到六十秒上限。 */
+            if (live <= 0 && stopAt === maxSteps) stopAt = Math.min(maxSteps, step + 36);
+            /* 清場，只有「最後到的中獎」會用到（drain）。
+               那個玩法必須等整檯都下來才知道最後幾顆是誰，可是光靠地圖
+               一定等不到：實測轉輪 36 顆跑滿六十秒還剩一顆卡著，
+               聚寶盆更慘，72 顆只下來 28 顆。
+               所以過了 LOT_DRAIN_FROM 秒就開始往下掃，而且愈拖愈用力，
+               橫向也抖 —— 相當於把檯面慢慢立起來，會動的就架不住。
+               「最先到的」那邊一個字都不受影響（drain 是 false，整段跳過），
+               不然原本驗過的十二組會全部變樣。 */
+            if (drain && step >= LOT_DRAIN_FROM * LOT_RACE_HZ) {
+              if (flushFrom < 0) flushFrom = step;
+              var fsec = (step - flushFrom) / LOT_RACE_HZ;
+              var push = Math.min(34, 6 + fsec * 3);
+              /* 向下掃會把排隊的彈珠壓進出口，愈壓愈架得起來
+                 （實測聚寶盆：21 顆卡在同一道漏斗的坡上排成一列）。
+                 拱橋要解開得先「卸」：定時往上敲一下、橫向也拖一下，
+                 卡住的那一列先鬆開了再擠下來。就是敲檯面。
+                 往上的力道得比 LOT_RACE_VMAX 小很多，而且下一步還會被
+                 限速那段夾一次，敲再大也穿不出牆。 */
+              var tap = (step % 45 === 0);
+              for (j = 0; j < n; j++) {
+                if (finAt[j] >= 0) continue;
+                marbles[j].velocity.y -= push * dt;
+                if (tap) {
+                  marbles[j].velocity.y += Math.min(11, 5 + fsec * 0.5);
+                  marbles[j].velocity.x += (Math.random() - 0.5) * Math.min(16, 4 + fsec * 2);
+                }
               }
             }
             /* 卡住的推一下。地圖再怎麼畫都會有彈珠卡在夾角裡，
@@ -9819,14 +9911,14 @@
       });
     }
 
-    /* 哪一條跑道掛誰的名字。前幾名掛抽中的人（順序就是抽出來的順序），
-       其餘的從球池剩下的球隨機補 —— 檯面上看起來才像那一期真正的球池。 */
-    function lotRaceLabels_(rec, shown, picks) {
+    /* 哪一條跑道掛誰的名字。中獎的那幾條掛抽中的人（順序就是抽出來的順序），
+       其餘的從球池剩下的球隨機補 —— 檯面上看起來才像那一期真正的球池。
+       哪幾條是中獎的由 slots 決定（最先到的前幾條／最後到的後幾條）。 */
+    function lotRaceLabels_(rec, shown, picks, slots) {
       var labels = new Array(rec.n), taken = {};
-      var k = Math.min(picks.length, rec.order.length);
-      for (var i = 0; i < k; i++) {
-        labels[rec.order[i]] = { name: picks[i].name, color: picks[i].color };
-        taken[rec.order[i]] = true;
+      for (var i = 0; i < slots.length; i++) {
+        labels[slots[i]] = { name: picks[i].name, color: picks[i].color };
+        taken[slots[i]] = true;
       }
       var pool = shown.slice();
       for (i = pool.length - 1; i > 0; i--) {         // 洗牌
@@ -9880,12 +9972,14 @@
       var ox = LOT_MINI_W + fieldW / 2;
       var base = f * n * 2;
 
-      // 鏡頭跟著跑最前面那顆（還沒到終點的裡面最低的）
-      var lead = rec.map.h, any = false;
+      /* 鏡頭跟著跑最前面那顆（還沒到終點的裡面最低的）。
+         「最後到的中獎」要反過來跟隊伍的尾巴 —— 跟著領先的那顆跑，
+         中獎的那幾顆從頭到尾都在畫面外面，等於什麼都沒看到。 */
+      var lead = st.last ? 0 : rec.map.h, any = false;
       for (var i = 0; i < n; i++) {
         if (rec.finAt[i] >= 0 && f >= rec.finAt[i]) continue;
         var y = rec.frames[base + i * 2 + 1];
-        if (!any || y < lead) { lead = y; any = true; }
+        if (!any || (st.last ? y > lead : y < lead)) { lead = y; any = true; }
       }
       if (!any) lead = 0;
       // 預覽是自己慢慢往下看整張地圖，不跟著彈珠
@@ -10004,25 +10098,50 @@
     // 右上角的即時名次
     function lotRaceRank_(st, f) {
       var ctx = st.ctx, rec = st.rec, n = rec.n, base = f * n * 2;
-      var done = [], run = [];
-      for (var i = 0; i < n; i++) {
-        var gone = rec.finAt[i] >= 0 && f >= rec.finAt[i];
+      var done = [], run = [], i, gone, list, head = '';
+      for (i = 0; i < n; i++) {
+        gone = rec.finAt[i] >= 0 && f >= rec.finAt[i];
         if (gone && rec.rank[i] >= 0) done.push(i);      // 真的跑到終點
         else if (!gone) run.push({ i: i, y: rec.frames[base + i * 2 + 1] });
       }
-      done.sort(function (a, b) { return rec.rank[a] - rec.rank[b]; });
-      run.sort(function (a, b) { return a.y - b.y; });
-      var list = done.map(function (i) { return { i: i, in: true }; })
-        .concat(run.slice(0, 5).map(function (o) { return { i: o.i, in: false }; }))
-        .slice(0, 8);
-      if (!list.length) return;
+      if (st.last) {
+        /* 「最後到的」中獎的時候名次表要整個倒過來看：該盯的是還沒到的那幾顆，
+           離終點愈遠愈可能中。照前幾名排的話，表上寫的全是不會中的人。
+           已經報出來的中獎者留在最上面打勾，其他到終點的不列（他們沒中）。 */
+        var inAt = {};
+        for (i = 0; i < st.slots.length; i++) inAt[st.slots[i]] = i;
+        list = done.filter(function (j) { return inAt[j] != null; })
+          .sort(function (a, b) { return inAt[a] - inAt[b]; })
+          .map(function (j) { return { i: j, in: true }; });
+        run.sort(function (a, b) { return b.y - a.y; });  // 離終點最遠的排前面
+        list = list.concat(run.slice(0, 7).map(function (o) { return { i: o.i, in: false }; }))
+                   .slice(0, 8);
+        head = '最後 ' + st.slots.length + ' 顆中獎｜還沒到 ' + run.length + ' 顆' +
+               (st.ffNow ? '・快轉中' : '');
+      } else {
+        done.sort(function (a, b) { return rec.rank[a] - rec.rank[b]; });
+        run.sort(function (a, b) { return a.y - b.y; });
+        list = done.map(function (j) { return { i: j, in: true }; })
+          .concat(run.slice(0, 5).map(function (o) { return { i: o.i, in: false }; }))
+          .slice(0, 8);
+      }
+      if (!list.length && !head) return;
 
-      ctx.font = '600 12px system-ui, sans-serif';
       ctx.textAlign = 'right';
       var x = st.w - 8, y = 16;
+      if (head) {
+        ctx.font = '600 12px system-ui, sans-serif';
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8, 2, 5, .85)';
+        ctx.strokeText(head, x, y);
+        ctx.fillStyle = '#B38B6D';
+        ctx.fillText(head, x, y);
+        y += 18;
+      }
+      ctx.font = '600 12px system-ui, sans-serif';
       list.forEach(function (o, k) {
         var L = st.labels[o.i] || { name: '', color: '#888' };
-        var txt = '#' + (k + 1) + ' ' + L.name + (o.in ? ' ✓' : '');
+        // 最後到的沒有「第幾名」可以寫，寫了也是反的
+        var txt = (st.last ? '' : '#' + (k + 1) + ' ') + L.name + (o.in ? ' ✓' : '');
         ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8, 2, 5, .85)';
         ctx.strokeText(txt, x, y);
         ctx.fillStyle = o.in ? '#FFD98A' : L.color;
@@ -10034,14 +10153,23 @@
 
     /* 播放錄好的那一場。到終點的順序就是抽中的順序，
        每有一顆進終點就報一個名字、進一次名單。 */
-    function lotRacePlay_(rec, labels, picks, finish, dumpRest) {
+    function lotRacePlay_(rec, labels, picks, finish, dumpRest, slots, last) {
       lotDisposeRace_();
       var cv = document.getElementById('lot-race');
       if (!cv || !cv.getContext) { dumpRest(0); return; }
       var st = { cv: cv, ctx: cv.getContext('2d'), rec: rec, labels: labels,
-                 last: performance.now(), f: 0, shown: 0, camY: null, raf: 0 };
+                 t: performance.now(), f: 0, shown: 0, camY: null, raf: 0,
+                 slots: slots, last: last, ffNow: false };
       lotRace = st;
-      var can = Math.min(picks.length, rec.order.length);
+      var can = slots.length;
+      /* 「最後到的」整場要跑四十秒到一分多（實測最久 77 秒），
+         而且前面那一大段是不會中獎的人在下去，沒什麼好看的。
+         所以快轉到第一個中獎的快要到之前 LOT_FF_LEAD 秒，再回到原速。
+         只有這個玩法會快轉；最先到的本來就是一開始就在看中獎的人。 */
+      var ffTo = 0;
+      if (last && can) {
+        ffTo = Math.max(0, rec.finAt[slots[0]] - LOT_FF_LEAD * LOT_RACE_HZ);
+      }
 
       function tick() {
         if (lotRace !== st) return;                     // 已經被換掉或拆掉了
@@ -10050,11 +10178,12 @@
            整場就直接跳到結果，中獎過程全沒看到。累加的會停在原地等人回來。
            一次最多補 0.1 秒，不然離開久一點回來會瞬間快轉一大段。 */
         var now = performance.now();
-        st.f += Math.min(0.1, (now - st.last) / 1000) * LOT_RACE_HZ;
-        st.last = now;
+        st.ffNow = st.f < ffTo;
+        st.f += Math.min(0.1, (now - st.t) / 1000) * LOT_RACE_HZ * (st.ffNow ? LOT_FF_RATE : 1);
+        st.t = now;
         var f = Math.min(rec.steps - 1, Math.floor(st.f));
         lotRaceDraw_(st, f);
-        while (st.shown < can && rec.finAt[rec.order[st.shown]] <= f) {
+        while (st.shown < can && rec.finAt[slots[st.shown]] <= f) {
           var pk = picks[st.shown];
           lotShowWinner_(pk.name, pk.ballsBefore, pk.totalAt, st.shown + 1, picks.length);
           lotAddPicked_(pk);
@@ -10207,12 +10336,17 @@
         var view = lotShownBalls_(balls, lotRaceMax_());
         // 中獎的每一顆都要有自己的跑道，不然演不出「第幾個到」
         var n = Math.min(240, Math.max(view.shown.length, picks.length));
+        var last = lotRaceWin === 'last';
+        /* 「最後到的」要整檯都下來才知道最後幾顆是誰，所以 need 給全部顆數，
+           而且要打開清場（drain）—— 不開的話最後兩三顆一定卡在半路。 */
         say('排跑道…');
-        return lotRaceSimulate_(CANNON, map, n, picks.length, function (pct) {
+        return lotRaceSimulate_(CANNON, map, n, last ? n : picks.length, function (pct) {
           say('排跑道… ' + pct + '%');
-        }).then(function (rec) {
+        }, last).then(function (rec) {
           if (loading) loading.style.display = 'none';
-          lotRacePlay_(rec, lotRaceLabels_(rec, view.shown, picks), picks, finish, dumpRest);
+          var slots = lotWinSlots_(rec, picks.length, last);
+          lotRacePlay_(rec, lotRaceLabels_(rec, view.shown, picks, slots), picks,
+                       finish, dumpRest, slots, last);
         });
       }).catch(function (e) {
         say('彈珠台載入失敗（' + (e && e.message ? e.message : '不明') + '）—— 結果照樣抽得出來。');
