@@ -2633,6 +2633,29 @@
     /* ── 抽獎 ──
        左邊的篩選欄直接用出勤率那一套 class，不另外做一份：
        兩頁問的是同一件事（哪些場次、哪些人），長得一樣才不會搞混。 */
+    /* 玩法分類：整頁最上面一排。底下一條線把它跟內容分開，
+       看起來才像「分頁」而不是三顆浮在那邊的按鈕。
+       選中的那個用金色框＋金字，但不用 .lot-go 那種實心金 ——
+       這一頁最醒目的只能是「開始抽獎」，分類搶不過它。 */
+    .lot-tabs {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #6B1023;
+    }
+    .lot-tab {
+      padding: 7px 16px; font-size: 14px; font-weight: 700; cursor: pointer;
+      color: #B38B6D; border: 1px solid #6B1023; border-radius: 999px;
+      background: rgba(0, 0, 0, .3); white-space: nowrap;
+      font-family: inherit; transition: color .15s, border-color .15s;
+    }
+    .lot-tab:hover { color: #E8C9A0; border-color: #C8A165; }
+    .lot-tab.on {
+      color: #FFD98A; border-color: #C8A165;
+      background: rgba(200, 161, 101, .14);
+    }
+    /* 這一行說明跟著選中的玩法換。min-width: 0 讓它在擠的時候自己換行，
+       不會把分類按鈕推出去。 */
+    .lot-tab-note { font-size: 12.5px; color: #B38B6D; min-width: 0; }
+
     .lot-stage {
       position: relative; border: 1px solid #6B1023; border-radius: 10px;
       background: rgba(0, 0, 0, 0.3); overflow: hidden; margin-bottom: 12px;
@@ -2782,10 +2805,12 @@
     }
     @media (max-width: 760px) {
       .lot-machine { height: 230px; }
-      .lot-win-name { font-size: 22px; }
       .lot-count { margin-left: 0; }
       .lot-win-name { font-size: 26px; }
       .lot-log-row { grid-template-columns: 1fr; }
+      .lot-tab { padding: 6px 13px; font-size: 13px; }
+      /* 手機上說明自己佔一整行，不要跟按鈕卡在一起 */
+      .lot-tab-note { flex: 1 0 100%; }
     }
 
     /* ── 後台「操作記錄」列表 ── */
@@ -8674,6 +8699,50 @@
       return parts.join('｜');
     }
 
+    /* ── 抽獎的分類 ──
+       抽獎不只一種玩法，所以上面放一排分類。要加第二種就在這張表加一列，
+       版面不用動 —— 每一種自己負責 lotBuildSkeleton_ 裡那一塊畫面。
+
+       注意：扣球的期別（lotPeriod_）目前只看「月份・計分方式」，沒有分玩法。
+       現在只有一種玩法所以看不出差別，但加第二種的時候要先決定：
+       它跟彩球是共用一本帳（抽中就兩邊都扣），還是各自一本。
+       要分開的話是改 lotPeriod_ ——
+       而且改期別的寫法就得同時搬舊資料，不然已經扣掉的球會長回來
+       （0037 就是在補這個洞，別再犯第二次）。 */
+    var LOT_MODES = [
+      { id: 'balls', name: '彩球抽獎機', note: '照球數加權，抽到就扣一顆' }
+    ];
+    var lotMode = 'balls';
+
+    function lotModeDef_() {
+      for (var i = 0; i < LOT_MODES.length; i++) {
+        if (LOT_MODES[i].id === lotMode) return LOT_MODES[i];
+      }
+      return LOT_MODES[0];
+    }
+
+    function lotTabsHtml_() {
+      return '<div class="lot-tabs">' +
+        LOT_MODES.map(function (m) {
+          return '<button type="button" class="lot-tab' + (m.id === lotMode ? ' on' : '') + '" ' +
+            'onclick="lotPickMode(\'' + m.id + '\')">' + escapeBattleHtml(m.name) + '</button>';
+        }).join('') +
+        '<span class="lot-tab-note">' + escapeBattleHtml(lotModeDef_().note) + '</span>' +
+      '</div>';
+    }
+
+    function lotPickMode(id) {
+      if (lotMode === id) return;
+      lotMode = id;
+      /* 換一種玩法＝整塊畫面重來。機台一定要先拆掉，
+         不然 WebGL 的 canvas 連同它的 rAF 會留在背景一直跑。 */
+      lotDisposeMachine_();
+      lotPicked = [];
+      lotSkeletonDone = false;
+      lotBuildSkeleton_();
+      renderLotteryPanel();
+    }
+
     function lotBuildSkeleton_() {
       if (lotSkeletonDone) return;
       var box = document.getElementById('lot-body');
@@ -8682,6 +8751,7 @@
          innerHTML 一蓋下去 WebGL 的 canvas 就沒了，球會整個消失。
          所以骨架只建一次，之後只換 #lot-side 跟 #lot-pool 的內容。 */
       box.innerHTML =
+        lotTabsHtml_() +
         '<div class="st-main">' +
           '<div class="st-side" id="lot-side"></div>' +
           '<div class="st-right">' +
