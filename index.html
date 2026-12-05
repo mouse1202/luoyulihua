@@ -8838,6 +8838,7 @@
       lotRenderPicked_();
       lotRenderMaps_();
       lotUpdateGoButton_();
+      lotPreviewSoon_();
     }
 
     /* ── 一次抽幾顆 ──
@@ -9342,6 +9343,13 @@
       function frame() {
         var m = lotMachine;
         if (!m) return;
+        /* 預覽的時候球落定就停。畫面停在最後一張（canvas 的內容不會消失），
+           但不再跑物理也不再重畫 —— 不停的話頁面一直開著就一直在算，
+           筆電的風扇會叫，手機會燙。要再動就呼叫 lotMachineWake_。 */
+        if (m.idle && !m.winAnim && m.stir <= 0 && performance.now() > m.idleUntil) {
+          m.raf = 0;
+          return;
+        }
         m.raf = requestAnimationFrame(frame);
 
         /* 攪拌：前幾秒持續往上吹，球才會翻騰。
@@ -9388,8 +9396,18 @@
         }
         m.renderer.render(m.scene, m.camera);
       }
+      lotMachine.frame = frame;        // 凍住之後要能再叫醒（lotMachineWake_）
       frame();
       return lotMachine;
+    }
+
+    /* 把凍住的機台叫醒，再動 ms 毫秒。按下抽獎、重新撒球都要先叫醒，
+       不然球是停的，看起來像當掉。 */
+    function lotMachineWake_(ms) {
+      var m = lotMachine;
+      if (!m) return;
+      m.idleUntil = performance.now() + ms;
+      if (!m.raf && m.frame) m.frame();
     }
 
     // 把球重新撒回筒子裡（開抽之前、按重置的時候）
@@ -9427,11 +9445,8 @@
     function lotteryReset() {
       var box = document.getElementById('lot-win');
       if (box) { box.classList.remove('on'); box.innerHTML = ''; }
-      if (lotMode === 'marble') {
-        lotDisposeRace_();
-        var ld = document.getElementById('lot-loading');
-        if (ld) { ld.style.display = ''; ld.textContent = '按「開始抽獎」就跑一場。'; }
-      } else if (lotMachine) lotScatter_();
+      if (lotMode === 'marble') lotRacePreview_();      // 回到預覽
+      else if (lotMachine) { lotScatter_(); lotMachineWake_(4200); }
       renderLotteryPanel();
     }
 
@@ -9614,10 +9629,9 @@
       lotRaceMap = id;
       lotDisposeRace_();
       lotRenderMaps_();
-      var ld = document.getElementById('lot-loading');
-      if (ld) { ld.style.display = ''; ld.textContent = '已經換成「' + lotMapDef_().name + '」，按「開始抽獎」就跑。'; }
       var win = document.getElementById('lot-win');
       if (win) { win.classList.remove('on'); win.innerHTML = ''; }
+      lotRacePreview_();            // 馬上換畫面，換地圖就是要立刻看到長怎樣
     }
 
     /* 彈珠台只要物理，不要 three —— 3D 機台那 130 KB 的繪圖庫用不到。
@@ -9655,6 +9669,23 @@
          會動的東西架不起拱橋，它會一直把那一堆撥散。 */
       P.push({ k: 'spin', x: 0, y: 12.5, w: 6.4, h: 1, a0: 0, sp: 3.2 });
       return P;
+    }
+
+    /* 起點：排成一塊方陣擺在地圖頂端上方。位置抖一點點，不然同一張地圖
+       每次跑出來一模一樣，看第二次就沒意思了。抖的是「跑道好不好跑」，
+       跟誰中獎無關 —— 名字是算完以後才貼上去的。
+       預覽也用這一份，所以看到的起點就是真的起點。 */
+    function lotRaceStart_(n, h) {
+      var W = LOT_RACE_W, out = [];
+      var per = Math.max(1, Math.floor(W / (LOT_RACE_R * 2 + 0.34)));
+      for (var i = 0; i < n; i++) {
+        var col = i % per, row = Math.floor(i / per);
+        out.push({
+          x: -W / 2 + 1 + col * ((W - 2) / per) + (Math.random() - 0.5) * 0.18,
+          y: h + 3 + row * 1.25 + (Math.random() - 0.5) * 0.1
+        });
+      }
+      return out;
     }
 
     /* 把整場比賽先算完，錄下每一幀每顆彈珠在哪裡。
@@ -9695,19 +9726,13 @@
         world.addBody(body);
       });
 
-      /* 起點：排成一塊方陣放在地圖頂端上方。位置抖一點點，不然同一張地圖
-         每次跑出來一模一樣，看第二次就沒意思了。抖的是「跑道好不好跑」，
-         跟誰中獎無關 —— 名字是算完以後才貼上去的。 */
-      var marbles = [], per = Math.max(1, Math.floor(W / (LOT_RACE_R * 2 + 0.34)));
+      var marbles = [], at = lotRaceStart_(n, map.h);
       for (var i = 0; i < n; i++) {
-        var col = i % per, row = Math.floor(i / per);
         var b = new CANNON.Body({
           mass: 1, shape: new CANNON.Sphere(LOT_RACE_R),
           linearDamping: 0.01, angularDamping: 0.12
         });
-        b.position.set(
-          -W / 2 + 1 + col * ((W - 2) / per) + (Math.random() - 0.5) * 0.18,
-          map.h + 3 + row * 1.25 + (Math.random() - 0.5) * 0.1, 0);
+        b.position.set(at[i].x, at[i].y, 0);
         world.addBody(b);
         marbles.push(b);
       }
@@ -9840,7 +9865,7 @@
       st.w = w; st.h = h; st.dpr = r;
     }
 
-    function lotRaceDraw_(st, f) {
+    function lotRaceDraw_(st, f, tSec) {
       var ctx = st.ctx, rec = st.rec, n = rec.n, W = LOT_RACE_W;
       lotRaceFit_(st);
       var w = st.w, h = st.h;
@@ -9863,6 +9888,8 @@
         if (!any || y < lead) { lead = y; any = true; }
       }
       if (!any) lead = 0;
+      // 預覽是自己慢慢往下看整張地圖，不跟著彈珠
+      if (st.camLock != null) lead = st.camLock;
       st.camY = (st.camY == null) ? lead : st.camY + (lead - st.camY) * 0.16;
       var camY = st.camY, oy = h * 0.4;
       function SX(x) { return ox + x * s; }
@@ -9882,8 +9909,8 @@
         ctx.beginPath(); ctx.moveTo(LOT_MINI_W, gy); ctx.lineTo(w, gy); ctx.stroke();
       }
 
-      // 牆跟釘子
-      var t = f / LOT_RACE_HZ;
+      // 牆跟釘子。轉輪的角度看時間，預覽沒有幀數可以換算，所以外面傳進來
+      var t = (tSec == null) ? f / LOT_RACE_HZ : tSec;
       ctx.strokeStyle = '#C8A165'; ctx.fillStyle = 'rgba(107, 16, 35, .55)'; ctx.lineWidth = 1.2;
       rec.parts.forEach(function (p) {
         var py = SY(p.y);
@@ -9926,7 +9953,15 @@
       ctx.restore();
 
       lotRaceMini_(st, f);
-      lotRaceRank_(st, f);
+      if (st.preview) {
+        ctx.font = '600 13px system-ui, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8, 2, 5, .85)';
+        ctx.strokeText('預覽・按「開始抽獎」才會跑', w - 8, 18);
+        ctx.fillStyle = '#B38B6D';
+        ctx.fillText('預覽・按「開始抽獎」才會跑', w - 8, 18);
+        ctx.textAlign = 'left';
+      } else lotRaceRank_(st, f);
     }
 
     // 左邊那條小地圖：整張圖縮成一條，看得出大家跑到哪、離終點多遠
@@ -10037,6 +10072,131 @@
       st.raf = requestAnimationFrame(tick);
     }
 
+    /* ── 預覽 ──
+       進抽獎頁就先把東西畫出來，讓人看得到長什麼樣子，但不抽：
+       不選人、不扣球、不寫紀錄。要抽還是得按「開始抽獎」。
+
+       兩邊的做法不一樣：
+         彩球機台 ── 真的把機台建起來，球落定之後就凍住（省電）。
+                      這個會下載 220 KB 的 3D 繪圖庫，躲不掉。
+         彈珠檯　 ── 完全不用物理引擎，只是把地圖畫出來、彈珠擺在起點、
+                      轉輪照時間轉，鏡頭慢慢從頂端看到終點。
+                      一個位元組都不用下載，所以切四張地圖看都是免費的。 */
+    var lotPreviewTimer = null;
+
+    function lotSay_(t) {
+      var ld = document.getElementById('lot-loading');
+      if (ld) { ld.style.display = ''; ld.textContent = t; }
+    }
+    function lotHideSay_() {
+      var ld = document.getElementById('lot-loading');
+      if (ld) ld.style.display = 'none';
+    }
+
+    /* 勾一下場次就會重畫一次面板，每一下都重建機台太兇 —— 等手停下來再建。 */
+    function lotPreviewSoon_() {
+      if (lotPreviewTimer) clearTimeout(lotPreviewTimer);
+      lotPreviewTimer = setTimeout(function () {
+        lotPreviewTimer = null;
+        lotPreview_();
+      }, 450);
+    }
+
+    function lotPreview_() {
+      if (lotBusy || !statsData) return;         // 正在抽就別插手
+      /* 抽完的結果要留在畫面上，不能被預覽蓋掉。
+         finish() 最後會重畫面板，面板又會排一次預覽 —— 沒有這一關的話，
+         中獎名字出來不到半秒就被「重新撒球」洗掉了。
+         要回到預覽就按「重置機台／重置檯面」。 */
+      var win = document.getElementById('lot-win');
+      if (win && win.classList.contains('on')) return;
+      if (lotMode === 'marble' && lotRace && !lotRace.preview) return;
+      if (lotMode === 'marble') lotRacePreview_();
+      else lotMachinePreview_();
+    }
+
+    // 現在這組篩選底下的球，一顆一筆
+    function lotBallList_() {
+      var out = [];
+      lotPool_().rows.forEach(function (row) {
+        for (var i = 0; i < row.balls; i++) out.push({ owner: row.name, color: row.color });
+      });
+      return out;
+    }
+
+    function lotMachinePreview_() {
+      if (!lotHost_()) return;
+      var balls = lotBallList_();
+      if (!balls.length) {
+        // 沒球就不用為了看空筒子下載 220 KB
+        lotDisposeMachine_();
+        lotSay_('目前沒有球 —— 先在左邊勾幾場比賽，機台就會出現。');
+        return;
+      }
+      var shown = lotShownBalls_(balls).shown;
+      // 顆數沒變就不重建，重新撒一次就好（每次重建都要開一個新的 WebGL context）
+      if (lotMachine && lotMachine.bodies.length === shown.length) {
+        lotScatter_();
+        lotMachine.idle = true;
+        lotMachineWake_(4200);
+        lotHideSay_();
+        return;
+      }
+      lotSay_('載入 3D 機台…');
+      lotLoadLibs_().then(function (libs) {
+        if (lotBusy || lotMode !== 'balls') return;     // 等待期間跑去抽獎或換玩法了
+        var m = lotBuildMachine_(libs, shown);
+        if (!m) return;
+        m.stir = 0;                                     // 預覽不攪拌，讓球自己落定
+        m.idle = true;
+        m.idleUntil = performance.now() + 4200;
+        lotHideSay_();
+      }).catch(function (e) {
+        lotSay_('3D 機台載入失敗（' + (e && e.message ? e.message : '不明') +
+          '）—— 按「開始抽獎」照樣抽得出來，只是看不到球。');
+      });
+    }
+
+    var LOT_PREVIEW_PAN_S = 22;      // 鏡頭從頂端看到終點要幾秒
+
+    function lotRacePreview_() {
+      lotDisposeRace_();
+      var cv = document.getElementById('lot-race');
+      if (!cv || !cv.getContext) return;
+      var map = lotMapDef_();
+      var balls = lotBallList_();
+      var view = lotShownBalls_(balls, lotRaceMax_());
+      var n = view.shown.length;
+      lotHideSay_();
+
+      var at = lotRaceStart_(n, map.h);
+      var frames = new Float32Array(Math.max(1, n) * 2);
+      var finAt = new Int32Array(Math.max(1, n)), rank = new Int32Array(Math.max(1, n));
+      for (var i = 0; i < n; i++) {
+        frames[i * 2] = at[i].x;
+        frames[i * 2 + 1] = at[i].y;
+        finAt[i] = -1; rank[i] = -1;               // −1 ＝ 還沒到終點，才畫得出來
+      }
+      var rec = { frames: frames, n: n, steps: 1, finAt: finAt, rank: rank, order: [],
+                  parts: lotRaceParts_(map), map: map };
+      var labels = view.shown.map(function (b) { return { name: b.owner, color: b.color }; });
+
+      var st = { cv: cv, ctx: cv.getContext('2d'), rec: rec, labels: labels,
+                 preview: true, t0: performance.now(), camY: map.h + 6, raf: 0 };
+      lotRace = st;
+
+      function tick() {
+        if (lotRace !== st) return;                // 已經換地圖、換玩法或開始抽了
+        var t = (performance.now() - st.t0) / 1000;
+        // 從起點上方一路看到終點，到底再回頭，整張地圖都看得到
+        var u = (t % LOT_PREVIEW_PAN_S) / LOT_PREVIEW_PAN_S;
+        st.camLock = (map.h + 6) - u * (map.h + 12);
+        lotRaceDraw_(st, 0, t);
+        st.raf = requestAnimationFrame(tick);
+      }
+      st.raf = requestAnimationFrame(tick);
+    }
+
     // 跑一場。picks 是已經抽好的結果，這裡只負責演
     function lotRaceRun_(balls, picks, finish, dumpRest) {
       var loading = document.getElementById('lot-loading');
@@ -10121,6 +10281,8 @@
         /* 先在本機扣掉，球池才會馬上反應；接著送到後端，
            回來的那一份才是準的（別台電腦可能同時也抽了）。 */
         picks.forEach(function (w) { lotSpent[w.name] = (lotSpent[w.name] || 0) + 1; });
+        // 抽完也讓機台休息，別一直跑物理（中獎那顆升上去的動畫跑完才會停）
+        if (lotMachine) { lotMachine.idle = true; lotMachine.idleUntil = performance.now() + 3000; }
         renderLotteryPanel();
         lotSaveDraw_({
           winners: picks.map(function (w) {
