@@ -2027,22 +2027,49 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     const myKills = Math.round(sum("my", "kills") + sum("my", "spring"));
     const oppKills = Math.round(sum("opp", "kills") + sum("opp", "spring"));
 
-    // 進度那四欄是人工填的，這裡故意不送 —— upsert 只會賦值給它有送的欄位，
-    // 所以重傳 CSV 不會把已經填好的進度洗掉。
-    const [battle] = await chk(db.from("battles").upsert({
+    const time     = String(payload.battleTime ?? "").trim();
+    const myGuild  = String(payload.myGuild ?? "").trim();
+    const oppGuild = String(payload.oppGuild ?? "").trim();
+
+    // 這一場是不是已經在庫裡了。唯一鍵就是這四欄，跟 onConflict 同一組。
+    const { data: old } = await db.from("battles").select("id")
+      .eq("battle_date", date).eq("battle_time", time)
+      .eq("my_guild", myGuild).eq("opp_guild", oppGuild).maybeSingle();
+
+    // CSV 裡有的東西：每次重傳都以檔案為準。
+    // （類型不在 CSV 裡，但它是上傳卡片上看得到、每次都自己選的欄位，所以照送。）
+    const row: Record<string, unknown> = {
       battle_date: date,
-      battle_time: String(payload.battleTime ?? "").trim(),
-      my_guild:    String(payload.myGuild ?? "").trim(),
-      opp_guild:   String(payload.oppGuild ?? "").trim(),
+      battle_time: time,
+      my_guild:    myGuild,
+      opp_guild:   oppGuild,
       battle_type: BATTLE_TYPES.includes(payload.battleType) ? payload.battleType : "幫戰",
       my_kills:    myKills,
       opp_kills:   oppKills,
-      result:      myKills > oppKills ? "勝" : (myKills < oppKills ? "敗" : "平"),
-      date_label:  payload.dateLabel || null,
-      session:     payload.session === "1" || payload.session === "2" ? payload.session : null,
       file_name:   String(payload.fileName ?? "").trim(),
-      note:        String(payload.note ?? "").trim(),
-    }, { onConflict: "battle_date,battle_time,my_guild,opp_guild" }).select());
+    };
+
+    /* 人工填的那幾欄只有「第一次上傳」才給起始值，之後重傳一律不碰。
+       upsert 只會賦值給它有送的欄位，所以沒放進 row 的就會原封不動留著。
+
+       勝敗尤其要留：幫戰的實際勝負不是看擊敗數的，那是在「修改」裡手動
+       改的（82 場裡有 4 場跟擊敗數不一致）。以前重傳會照擊敗數重算一次
+       蓋回去，手動改好的就白改了。
+
+       場次標籤、第幾場、備註同理 —— CSV 裡根本沒有這些東西，上傳卡片上
+       也沒有這幾格，payload 一律是 undefined，送上去等於清成空的。
+
+       進度那四欄本來就沒送，所以一直都是安全的，這裡只是把同一條規則
+       補到其餘四欄身上。 */
+    if (!old) {
+      row.result     = myKills > oppKills ? "勝" : (myKills < oppKills ? "敗" : "平");
+      row.date_label = payload.dateLabel || null;
+      row.session    = payload.session === "1" || payload.session === "2" ? payload.session : null;
+      row.note       = String(payload.note ?? "").trim();
+    }
+
+    const [battle] = await chk(db.from("battles").upsert(row,
+      { onConflict: "battle_date,battle_time,my_guild,opp_guild" }).select());
 
     // 重傳同一場時先清掉舊的名單，避免新舊混在一起。
     //
