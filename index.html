@@ -2189,6 +2189,8 @@
       border-radius: 4px; font-size: 11.5px;
     }
     .bt-dash { opacity: .3; }
+    /* 新制擊敗格子裡的 (24+6)：擊敗＋清泉的拆分 */
+    .bt-split { font-style: normal; font-size: 10px; opacity: .55; margin-left: 2px; white-space: nowrap; }
     .bt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* 出戰紀錄／熱力圖表格 */
@@ -3983,6 +3985,13 @@
             <div class="battle-filter">
               <label>起 <input type="text" id="battle-from" class="modal-input" placeholder="20260901" maxlength="8"></label>
               <label>迄 <input type="text" id="battle-to" class="modal-input" placeholder="20260930" maxlength="8"></label>
+              <label>制度
+                <select id="battle-era-filter" class="modal-input" onchange="loadBattleAggregate()">
+                  <option value="">全部</option>
+                  <option value="old">舊制（～11/26）</option>
+                  <option value="new">新制（11/27～）</option>
+                </select>
+              </label>
               <label>類型
                 <select id="battle-type-filter" class="modal-input">
                   <option value="">全部</option>
@@ -13101,21 +13110,38 @@
     // 戰績的 12 個欄位。pvp/bld/heal/tank 在匯入時已經除以 10000，單位是「萬」。
     // 欄位用語跟戰績視覺化工具一致：玩傷／塔傷／重傷／化羽／焚骨／資源。
     // w:true 代表這欄的單位是「萬」（匯入時已經除以 10000）。
+    //
+    // zh2 ＝ 2026/11/27 遊戲改版之後的欄位名稱。只有那天（含）以後的場次
+    // 才會用到，之前的場次一律維持 zh —— 舊戰績的呈現完全不動。
     var BATTLE_KEYS = [
-      { k: 'kills',   zh: '擊敗', w: false },
+      { k: 'kills',   zh: '擊敗', zh2: '擊敗(含清泉)', w: false },
       { k: 'assists', zh: '助攻', w: false },
       { k: 'pvp',     zh: '玩傷', w: true  },
       { k: 'bld',     zh: '塔傷', w: true  },
       { k: 'heal',    zh: '治療', w: true  },
       { k: 'tank',    zh: '承傷', w: true  },
       { k: 'heavy',   zh: '重傷', w: false },
-      { k: 'feather', zh: '化羽', w: false },
+      { k: 'feather', zh: '化羽', zh2: '化羽/清泉', w: false },
       { k: 'bone',    zh: '焚骨', w: false },
       { k: 'res',     zh: '資源', w: false }
     ];
     // 戰鬥類型。三個地方共用：上傳卡片、修改彈窗、累積統計的篩選。
     // 後端 lylhapi 的 BATTLE_TYPES 與 battles 的 check 約束要一起改。
     var BATTLE_TYPES = ['幫戰', '約戰', '龍虎', '內推'];
+
+    /* ── 2026/11/27 的遊戲改版 ──
+       CSV 第三欄從「擊敗」變成「擊敗/清泉」（值長這樣 " 24/6"），第十一欄的
+       標題從「復活」變成「復活/清泉」，第五欄「資源」則是整欄停掉（還在，但都是 0）。
+
+       擊敗一律顯示成「擊敗＋清泉」的合計，跟遊戲畫面上的「擊敗(含清泉)」一致，
+       格子裡再用小字把兩個數字拆回來。舊場次的清泉是 0，所以這條線之前的
+       數字跟欄位名稱一個都不會變。 */
+    var BATTLE_NEW_FROM = '20261127';
+    var battleNewRule = false;              // 現在畫的這一頁算不算新制
+    function battleIsNew_(date) { return String(date || '') >= BATTLE_NEW_FROM; }
+    // 表格標題用這個取欄名；雷達圖、象限圖那些軸標籤維持短名稱，
+    // 「擊敗(含清泉)」七個字塞進那種小圖裡會把版面擠爛。
+    function btZh(f) { return (battleNewRule && f.zh2) ? f.zh2 : f.zh; }
 
     var BATTLE_KEY_ZH = {};
     BATTLE_KEYS.forEach(function (f) { BATTLE_KEY_ZH[f.k] = f; });
@@ -13148,8 +13174,16 @@
     ];
 
     // 0 一律顯示破折號，畫面才不會被一堆 0 淹沒；傷害類補上「萬」
-    function battleFmt(v, key) {
+    //
+    // 第三個參數是「這一格是誰的」，給的時候擊敗欄會把清泉拆出來顯示成
+    // 30 (24+6)。平均值那種沒有單一主人的格子就不要傳，拆了也沒有意義。
+    function battleFmt(v, key, p) {
       var n = Number(v) || 0;
+      var sp = (key === 'kills' && p) ? Math.round(Number(p.spring) || 0) : 0;
+      if (sp > 0) {
+        return Math.round(n).toLocaleString('en-US') +
+          '<i class="bt-split">(' + (Math.round(n) - sp) + '+' + sp + ')</i>';
+      }
       if (!n) return '<span class="bt-dash">—</span>';
       var f = BATTLE_KEY_ZH[key];
       var r = Math.round(n).toLocaleString('en-US');
@@ -13172,6 +13206,17 @@
       return r;
     }
 
+    /* 擊敗那一欄有兩種長相：
+         11/27 之前   "24"      → 擊敗 24、清泉 0
+         11/27 之後   " 24/6"   → 擊敗 24、清泉 6
+       同一支程式兩種都吃得下，所以重傳舊檔案不會壞，也不用管檔案是哪個版本的。 */
+    function killsOf_(cell) {
+      var t = String(cell == null ? '' : cell).trim();
+      var i = t.indexOf('/');
+      if (i < 0) return [parseFloat(t) || 0, 0];
+      return [parseFloat(t.slice(0, i)) || 0, parseFloat(t.slice(i + 1)) || 0];
+    }
+
     function parseBattleCSV(text) {
       text = text.replace(/^﻿/, '');
       var lines = text.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
@@ -13189,9 +13234,10 @@
               (isNaN(parseFloat(row[2])) || row[0] === '玩家名字')) break;
           if (row.length >= 12 && row[0] && row[0] !== '玩家名字') {
             var n = function (idx) { return parseFloat(row[idx]) || 0; };
+            var kq = killsOf_(row[2]);
             players.push({
               name: row[0], job: row[1],
-              kills: n(2), assists: n(3), res: n(4),
+              kills: kq[0], spring: kq[1], assists: n(3), res: n(4),
               pvp: n(5) / 10000, bld: n(6) / 10000,
               heal: n(7) / 10000, tank: n(8) / 10000,
               heavy: n(9), feather: n(10), bone: n(11)
@@ -13866,12 +13912,12 @@
       var rows = BATTLE_KEYS.map(function (f) {
         var mine = Number(p[f.k]) || 0, mean = avg[f.k];
         var m = Math.max(mine, mean) || 1;
-        return '<div class="bt-pm-row"><span>' + f.zh + '</span>' +
+        return '<div class="bt-pm-row"><span>' + btZh(f) + '</span>' +
           '<span class="bt-pm-bars">' +
             '<i class="bt-pm-me" style="width:' + (mine / m * 100).toFixed(1) + '%;background:' + clr + '"></i>' +
             '<i class="bt-pm-avg" style="width:' + (mean / m * 100).toFixed(1) + '%"></i>' +
           '</span>' +
-          '<span class="bt-pm-v">' + battleFmt(mine, f.k) + '</span>' +
+          '<span class="bt-pm-v">' + battleFmt(mine, f.k, p) + '</span>' +
           '<span class="bt-pm-a">' + battleFmt(mean, f.k) + '</span></div>';
       }).join('');
 
@@ -13915,7 +13961,7 @@
       });
 
       var head = '<div class="bt-jrow bt-head"><span>職業</span><span>人數</span>' +
-        BATTLE_KEYS.map(function (f) { return '<span>' + f.zh + '</span>'; }).join('') + '</div>';
+        BATTLE_KEYS.map(function (f) { return '<span>' + btZh(f) + '</span>'; }).join('') + '</div>';
 
       var body = jobs.map(function (j) {
         var ps = list.filter(function (p) { return p.job === j; });
@@ -13941,7 +13987,7 @@
             '" data-name="' + escapeBattleHtml(x.name) + '">' +
             '<span class="bt-jm-name">' + rankBadge(i) + ' ' + escapeBattleHtml(x.name) +
               (x.side === 'my' ? rosterTag(x.rosterCategory) : '') + '</span>' +
-            BATTLE_KEYS.map(function (f) { return '<span>' + battleFmt(x[f.k], f.k) + '</span>'; }).join('') +
+            BATTLE_KEYS.map(function (f) { return '<span>' + battleFmt(x[f.k], f.k, x) + '</span>'; }).join('') +
           '</div>';
         }).join('');
 
@@ -14216,7 +14262,7 @@
           (k === 'job' ? (dir < 0 ? ' ▼' : ' ▲') : ' ↕') + '</span>' +
         BATTLE_KEYS.map(function (f) {
           return '<span class="bt-sortable' + (k === f.k ? ' on' : '') +
-            '" onclick="sortBattleDetail(\'' + f.k + '\')">' + f.zh +
+            '" onclick="sortBattleDetail(\'' + f.k + '\')">' + btZh(f) +
             (k === f.k ? (dir < 0 ? ' ▼' : ' ▲') : ' ↕') + '</span>';
         }).join('') + '</div>';
 
@@ -14229,7 +14275,7 @@
           '<span>' + rankBadge(i) + '</span>' +
           '<span class="bt-name">' + escapeBattleHtml(p.name) + tag + '</span>' +
           '<span>' + jobChip(p.job) + '</span>' +
-          BATTLE_KEYS.map(function (f) { return '<span>' + battleFmt(p[f.k], f.k) + '</span>'; }).join('') +
+          BATTLE_KEYS.map(function (f) { return '<span>' + battleFmt(p[f.k], f.k, p) + '</span>'; }).join('') +
         '</div>';
       }
 
@@ -14405,7 +14451,7 @@
 
       return '<div class="bt-sec-title">🌡 貢獻熱力（每欄以該欄最高者為滿格）</div>' +
         '<div class="bt-table"><div class="bt-hrow bt-head"><span>#</span><span>玩家</span><span>職業</span>' +
-        BATTLE_KEYS.map(function (f) { return '<span>' + f.zh + '</span>'; }).join('') + '</div>' +
+        BATTLE_KEYS.map(function (f) { return '<span>' + btZh(f) + '</span>'; }).join('') + '</div>' +
         list.map(function (p, i) {
           return '<div class="bt-hrow bt-clickable" data-side="' + p.side +
             '" data-name="' + escapeBattleHtml(p.name) + '"><span>' + rankBadge(i) + '</span>' +
@@ -14414,7 +14460,7 @@
             BATTLE_KEYS.map(function (f) {
               var v = Number(p[f.k]) || 0, r = v / max[f.k];
               return '<span class="bt-cell" style="background:rgba(212,175,55,' + (r * 0.75).toFixed(3) + ')">' +
-                battleFmt(v, f.k) + '</span>';
+                battleFmt(v, f.k, p) + '</span>';
             }).join('') + '</div>';
         }).join('') + '</div>';
     }
@@ -14440,6 +14486,8 @@
       var res = battleDetailCache;
       if (!res) return;
       var b = res.battle;
+      // 這一場是哪一邊的規則，整頁的欄位名稱都看它
+      battleNewRule = battleIsNew_(b.date);
       var my = res.players.filter(function (p) { return p.side === 'my'; });
       var opp = res.players.filter(function (p) { return p.side === 'opp'; });
       var cls = b.result === '勝' ? 'battle-win' : (b.result === '敗' ? 'battle-lose' : '');
@@ -14665,7 +14713,7 @@
       { k: 'healPct',    zh: '佔比',   pct: true },
       { k: 'tank',       zh: '承傷',   w: true },
       { k: 'netHeal',    zh: '淨奶量', w: true, signed: true },
-      { k: 'feather',    zh: '化羽' },
+      { k: 'feather',    zh: '化羽', zh2: '化羽/清泉' },
       { k: 'heavy',      zh: '重傷' },
       { k: 'rescueDiff', zh: '救援差', signed: true },
       { k: 'assists',    zh: '助攻' }
@@ -14703,7 +14751,7 @@
       var head = '<div class="bt-sw-row bt-sw-head"><span>#</span><span>玩家</span>' +
         SUWEN_COLS.map(function (f) {
           return '<span class="bt-sortable' + (k === f.k ? ' on' : '') +
-            '" onclick="sortSuwenTable(&#39;' + f.k + '&#39;)">' + f.zh +
+            '" onclick="sortSuwenTable(&#39;' + f.k + '&#39;)">' + btZh(f) +
             (k === f.k ? (dir < 0 ? ' ▼' : ' ▲') : ' ↕') + '</span>';
         }).join('') + '</div>';
 
@@ -14900,8 +14948,18 @@
         to: document.getElementById('battle-to').value.trim(),
         type: document.getElementById('battle-type-filter').value
       };
+      // 制度只是把日期範圍夾到 11/27 的某一側，後端不用另外認得這個條件。
+      // 跟手打的起訖是取交集：兩邊都設的話以比較窄的那個為準。
+      var era = battleEra_();
+      if (era === 'old' && (!o.to || o.to >= BATTLE_NEW_FROM)) o.to = '20261126';
+      if (era === 'new' && (!o.from || o.from < BATTLE_NEW_FROM)) o.from = BATTLE_NEW_FROM;
       if (name) o.name = name;
       return o;
+    }
+
+    function battleEra_() {
+      var el = document.getElementById('battle-era-filter');
+      return el ? el.value : '';
     }
 
     function setTrendPlayer(name) {
@@ -15138,6 +15196,9 @@
       var res = battleAggCache;
       var box = document.getElementById('battle-agg');
       if (!res) return;
+      // 只有「新制」這一邊的場次全是改版後的，欄位名稱才換；
+      // 「全部」會把 11/27 前後混在一起算，那就維持舊的短名稱。
+      battleNewRule = battleEra_() === 'new';
       if (aggTab === 'trend')  { box.innerHTML = renderTrend();   return; }
       if (aggTab === 'record') { box.innerHTML = renderRecords(); return; }
       if (!res.rows.length) {
@@ -15158,7 +15219,7 @@
           '" onclick="sortBattleAgg(\'games\')">場次' + (k === 'games' ? (dir < 0 ? ' ▼' : ' ▲') : '') + '</span>' +
         BATTLE_KEYS.map(function (f) {
           return '<span class="battle-sortable' + (k === f.k ? ' battle-sorted' : '') +
-            '" onclick="sortBattleAgg(\'' + f.k + '\')">' + f.zh +
+            '" onclick="sortBattleAgg(\'' + f.k + '\')">' + btZh(f) +
             (k === f.k ? (dir < 0 ? ' ▼' : ' ▲') : '') + '</span>';
         }).join('') + '</div>';
 
@@ -15176,14 +15237,15 @@
           '<span>' + escapeBattleHtml(r.job) + multi + '</span>' +
           '<span>' + r.games + '</span>' +
           BATTLE_KEYS.map(function (f) {
-            return '<span>' + battleFmt(r[f.k], f.k) +
+            return '<span>' + battleFmt(r[f.k], f.k, r) +
               '<i class="battle-avg">' + battleFmt(r.avg[f.k], f.k) + '</i></span>';
           }).join('') +
         '</div>';
       }).join('');
 
       box.innerHTML =
-        '<p class="password-hint">範圍內共 ' + res.battleCount + ' 場。每格上面是總和、下面的小字是每場平均。點欄位標題可以排序。</p>' +
+        '<p class="password-hint">範圍內共 ' + res.battleCount + ' 場。每格上面是總和、下面的小字是每場平均。點欄位標題可以排序。' +
+          (battleEra_() ? '' : '　<b>11/27 遊戲改版</b>：之後的擊敗含清泉，想分開看就用上面的「制度」。') + '</p>' +
         '<div class="battle-table">' + head + body + '</div>';
     }
 

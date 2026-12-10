@@ -81,6 +81,21 @@ async function fetchAll<T = any>(
   return out;
 }
 
+/* 2026/11/27 遊戲改版：戰績 CSV 的擊敗欄從「擊敗」變成「擊敗/清泉」，
+   值長這樣 " 24/6"。清泉獨立存在 spring 欄，但對外一律把兩個數字加起來
+   當作擊敗 —— 跟遊戲畫面上的「擊敗(含清泉)」一致，勝敗、擊殺王、累積統計
+   全部照這個算。spring 原值照樣帶出去，前端才拆得出 30 (24+6) 這種格子。
+
+   舊場次的 spring 是 0，所以 11/27 之前的數字一個都不會變。
+
+   折算放在「從 battle_players 撈出來」這一關，後面不管是單場戰報、趨勢、
+   最高紀錄還是累積統計，拿到的 kills 都已經是含清泉的了，不會有某一頁
+   含、某一頁不含的情況。 */
+function withSpring<T extends Record<string, any>>(rows: T[]): T[] {
+  for (const r of rows) r.kills = (Number(r.kills) || 0) + (Number(r.spring) || 0);
+  return rows;
+}
+
 /* 抽獎的期別。一個月一本帳 —— 抽獎是隔月抽上個月的獎，每個月的分數
    本來就不一樣，上個月中獎不該把這個月的球扣掉。
    值是前端算的（例如 2026-11），後端只負責當成 key 用，不解讀。 */
@@ -2007,8 +2022,10 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     const sum = (side: string, key: string) =>
       players.filter((p: any) => p.side === side)
              .reduce((n: number, p: any) => n + (Number(p[key]) || 0), 0);
-    const myKills = Math.round(sum("my", "kills"));
-    const oppKills = Math.round(sum("opp", "kills"));
+    // 擊敗含清泉，跟讀取端（withSpring）同一套。舊檔沒有 spring，
+    // 前端會送 0 上來，所以重傳 11/27 之前的 CSV 結果完全一樣。
+    const myKills = Math.round(sum("my", "kills") + sum("my", "spring"));
+    const oppKills = Math.round(sum("opp", "kills") + sum("opp", "spring"));
 
     // 進度那四欄是人工填的，這裡故意不送 —— upsert 只會賦值給它有送的欄位，
     // 所以重傳 CSV 不會把已經填好的進度洗掉。
@@ -2061,6 +2078,7 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     const { data: b } = await db.from("battles").select("*").eq("id", id).maybeSingle();
     if (!b) return { found: false };
     const { data: ps } = await db.from("battle_players").select("*").eq("battle_id", id);
+    withSpring(ps ?? []);
     // 帶上名單身分，好在戰報上看出誰是自己人、誰是外援或路人
     const { data: roster } = await db.from("roster_members").select("name,category");
     const cat: Record<string, string> = {};
@@ -2083,7 +2101,10 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
         return {
           side: p.side, guildName: p.guild_name, name: shown, job: p.job,
           formerName: shown !== p.name ? p.name : "",
-          kills: p.kills, assists: p.assists, res: p.res,
+          // kills 已經含清泉（withSpring 折好了）；spring 另外帶，
+          // 前端才拆得出 30 (24+6)
+          kills: p.kills, spring: p.spring ?? 0,
+          assists: p.assists, res: p.res,
           pvp: Number(p.pvp), bld: Number(p.bld), heal: Number(p.heal), tank: Number(p.tank),
           heavy: p.heavy, feather: p.feather, bone: p.bone,
           rosterCategory: p.side === "my" ? (cat[shown] || "") : "",
@@ -2175,8 +2196,8 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     if (list.length === 0) return { trend: [], records: [] };
 
     const ids = list.map((b) => b.id);
-    const ps = await fetchAll((a, b) =>
-      db.from("battle_players").select("*").in("battle_id", ids).eq("side", "my").order("id").range(a, b));
+    const ps = withSpring(await fetchAll((a, b) =>
+      db.from("battle_players").select("*").in("battle_id", ids).eq("side", "my").order("id").range(a, b)));
 
     const KEYS = ["kills", "assists", "pvp", "bld", "heal", "tank", "heavy", "feather", "bone", "res"];
     const byBattle: Record<string, any> = {};
@@ -2243,8 +2264,8 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     if (list.length === 0) return { name, points: [] };
 
     const ids = list.map((b) => b.id);
-    const ps = await fetchAll((a, b) =>
-      db.from("battle_players").select("*").in("battle_id", ids).eq("side", "my").order("id").range(a, b));
+    const ps = withSpring(await fetchAll((a, b) =>
+      db.from("battle_players").select("*").in("battle_id", ids).eq("side", "my").order("id").range(a, b)));
 
     const KEYS = ["kills", "assists", "res", "pvp", "bld", "heal", "tank", "heavy", "feather", "bone"];
 
@@ -2332,8 +2353,8 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     const ids = (battles ?? []).map((b) => b.id);
     if (ids.length === 0) return { battleCount: 0, rows: [] };
 
-    const ps = await fetchAll((a, b) =>
-      db.from("battle_players").select("*").in("battle_id", ids).eq("side", "my").order("id").range(a, b));
+    const ps = withSpring(await fetchAll((a, b) =>
+      db.from("battle_players").select("*").in("battle_id", ids).eq("side", "my").order("id").range(a, b)));
     const { data: roster } = await db.from("roster_members").select("name,job,category");
     const cat: Record<string, string> = {};
     (roster ?? []).forEach((r) => { cat[r.name] = r.category; });
@@ -2342,7 +2363,7 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     const alias = await getAliasMap();
 
     const byJob = !!opts?.byJob;
-    const KEYS = ["kills", "assists", "res", "pvp", "bld", "heal", "tank", "heavy", "feather", "bone"];
+    const KEYS = ["kills", "spring", "assists", "res", "pvp", "bld", "heal", "tank", "heavy", "feather", "bone"];
     const acc: Record<string, any> = {};
     ps.forEach((p) => {
       const nm = canon(alias, p.name);
