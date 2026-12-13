@@ -430,12 +430,16 @@ async function getAttendanceByDate(date: string) {
   }));
 }
 
+/* 隊伍是每一場自己加的，所以「這一團有哪幾隊、順序是什麼」只能從列本身看出來。
+   照 (隊序, 格號) 排，前端照這個順序把隊伍畫出來；匯出的試算表也是讀同一份。
+   grp 不排序 —— 團的順序是前端那份固定清單決定的，不是資料決定的。 */
 async function getRosterByDate(date: string, session: string) {
-  const { data } = await db.from("roster_slots").select("grp,team,slot,name,job,note,is_second")
-    .eq("date_label", date).eq("session", String(session)).order("id");
+  const { data } = await db.from("roster_slots").select("grp,team,slot,name,job,note,is_second,team_ord")
+    .eq("date_label", date).eq("session", String(session))
+    .order("team_ord").order("slot").order("id");
   return (data ?? []).map((r) => ({
     group: r.grp, team: r.team, slot: r.slot, name: r.name, job: r.job, note: r.note,
-    isSecond: !!r.is_second,
+    isSecond: !!r.is_second, teamOrd: Number(r.team_ord) || 0,
   }));
 }
 
@@ -772,7 +776,7 @@ const PERM_FNS: Record<string, string[]> = {
   mem_trial: ["saveTrialList"],
   mem_club: ["saveClubList"],
   mem_commander: ["saveCommanderList"],
-  roster_save: ["saveRoster"],
+  roster_save: ["saveRoster", "renameRosterTeam", "deleteRosterTeam"],
   roster_log: ["getRosterActivityLog"],
   acc_list: ["getAllAccessRequests"],
   acc_status: ["setAccessRequestStatus"],
@@ -873,7 +877,7 @@ const NEED_LEVEL: Record<string, "admin" | "export"> = {
   // 名單覆寫是「先刪光再寫入」，一次呼叫就能把整份名單清掉，最危險
   saveMemberList: "admin", saveGuestList: "admin", saveTrialList: "admin", saveClubList: "admin",
   saveCommanderList: "admin",
-  saveRoster: "admin",
+  saveRoster: "admin", renameRosterTeam: "admin", deleteRosterTeam: "admin",
   deleteAllRecordsForDate: "admin", renameDateLabel: "admin",
   saveAttendanceDeadlineTime: "admin", clearAttendanceDeadlineTime: "admin",
   setAttendanceTempUnlock: "admin",
@@ -1787,6 +1791,8 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
       await chk(db.from("roster_slots").upsert(
         rows.map((r: any) => ({
           date_label: date, session, grp: r.group, team: r.team, slot: r.slot,
+          // 隊伍順序。同一隊的 6 格共用一個值，前端送什麼就存什麼。
+          team_ord: Math.round(Number(r.teamOrd) || 0),
           name: r.name, job: r.job, note: r.note,
           // 排這一格當下他是不是用二職上的。之後他改二職或離開名單，
           // 歷史排表還是看得出來，所以這個旗標要存不能只用算的。
@@ -1796,6 +1802,26 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
         { onConflict: "date_label,session,grp,team,slot" },
       ).select("id"));
     }
+    /* 「整份複製」會連隊伍結構一起換掉，所以這一場原本有、來源沒有的隊伍
+       要跟著消失。不清的話會留下幽靈隊伍 —— 把一個兩隊的配置複製到原本
+       四隊的那一場，多出來那兩隊會原封不動留在資料庫裡，重新載入又冒出來。
+
+       只有前端明確帶 replaceTeams 的那兩條路會進來（複製其他天配置、
+       複製第一場），而且範圍限定在這一天這一場、限定在這次沒送到的隊伍。
+       平常的自動存檔不帶這個旗標，saveRoster 對它來說還是只寫不刪 ——
+       那是 10/31 整張排表被蓋掉之後留下來的保護。 */
+    if (payload.replaceTeams && rows.length > 0) {
+      const keep: Record<string, boolean> = {};
+      rows.forEach((r: any) => { keep[`${r.group}|${r.team}`] = true; });
+      const { data: existing } = await db.from("roster_slots").select("id,grp,team")
+        .eq("date_label", date).eq("session", session);
+      const drop = (existing ?? []).filter((r: any) => !keep[`${r.grp}|${r.team}`]);
+      if (drop.length > 0) {
+        await chk(db.from("roster_slots").delete()
+          .in("id", drop.map((r: any) => r.id)).select("id"));
+      }
+    }
+
     if (commanders.length > 0) {
       await chk(db.from("roster_commanders").upsert(
         commanders.map((c: any) => ({ date_label: date, session, grp: c.group, name: c.name })),
@@ -1808,27 +1834,89 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
   },
   getRosterByDate: (date: string, session: string) => getRosterByDate(date, session || "1"),
   getCommandersByDate: (date: string, session: string) => getCommandersByDate(date, session || "1"),
+  /* 新的一場一律空白。
+
+     以前這裡會在「這一天還沒排過」的時候，自動把最近改過的那一天整份帶進來。
+     隊伍寫死的時候那樣沒問題 —— 結構反正一樣，帶的只是人。現在隊伍是每一場
+     自己加的，帶人就等於連別人那天的隊伍結構一起帶，跟「新開一場是空白的」
+     互相矛盾，而且使用者不會知道手上這組隊伍是哪一天來的。
+
+     要搬整組隊伍改用「複製其他天配置」或「複製第一場」—— 那兩顆是按下去才
+     發生、而且會寫進操作記錄的。
+
+     函式名稱保留不動：前端的 FNS 清單跟這裡是一一對應的。 */
   getRosterWithFallback: async (date: string, sessionIn: string) => {
     const session = sessionIn || "1";
     const rows = await getRosterByDate(date, session);
-    const hasAny = rows.some((r) => r.name || r.job || r.note);
-    if (hasAny) {
-      return {
-        rows, commanders: await getCommandersByDate(date, session),
-        copiedFrom: null, updatedAt: await getRosterUpdatedAt(date, session),
-      };
-    }
-    const data = await fetchAll((a, b) =>
-      db.from("roster_slots").select("date_label,updated_at").eq("session", session).order("id").range(a, b));
-    let best: { date: string; time: number } | null = null;
-    data.forEach((r) => {
-      const d = String(r.date_label);
-      if (d === date) return;
-      const t = new Date(r.updated_at).getTime();
-      if (!best || t > best.time) best = { date: d, time: t };
-    });
-    if (!best) return { rows, commanders: await getCommandersByDate(date, session), copiedFrom: null };
-    return { rows: await getRosterByDate(best.date, session), commanders: await getCommandersByDate(best.date, session), copiedFrom: best.date };
+    return {
+      rows, commanders: await getCommandersByDate(date, session),
+      copiedFrom: null,
+      updatedAt: rows.length ? await getRosterUpdatedAt(date, session) : "",
+    };
+  },
+
+  /* 改隊名。
+
+     不能靠 saveRoster 做 —— 它是 upsert，鍵是 (日期,場次,團,隊,格號)，
+     換個隊名就是另外六列，舊的六列會原封不動留在那裡變成幽靈隊伍。 */
+  renameRosterTeam: async (payload: any) => {
+    const date = String(payload?.date ?? "").trim();
+    const session = String(payload?.session || "1");
+    const group = String(payload?.group ?? "").trim();
+    const from = String(payload?.from ?? "").trim();
+    const to = String(payload?.to ?? "").trim();
+    if (!date || !group || !from || !to) return { success: false, message: "缺少必要欄位" };
+    if (from === to) return { success: true, moved: 0 };
+    if (to.length > 20) return { success: false, message: "隊名最多 20 個字" };
+
+    // 同一團裡不能有兩隊同名 —— (日期,場次,團,隊,格號) 是唯一鍵，撞了會寫不進去
+    const { data: clash } = await db.from("roster_slots").select("id")
+      .eq("date_label", date).eq("session", session).eq("grp", group).eq("team", to).limit(1);
+    if (clash && clash.length) return { success: false, message: `${group}裡已經有一隊叫「${to}」了` };
+
+    const { data, error } = await db.from("roster_slots")
+      .update({ team: to })
+      .eq("date_label", date).eq("session", session).eq("grp", group).eq("team", from)
+      .select("id");
+    if (error) return { success: false, message: error.message };
+
+    const who = payload.actorRoleName || payload.actorEmail || "有人";
+    const where = `「${date}」（${session === "2" ? "第二場" : "第一場"}）`;
+    await appendRosterLog(payload.actorEmail, payload.actorRoleName,
+      `${who} 把${where}${group}的「${from}」改名為「${to}」`);
+    return { success: true, moved: (data ?? []).length };
+  },
+
+  /* 刪一整隊。
+
+     saveRoster 從頭到尾只會 upsert、絕不刪東西，那是 10/31 整張排表被
+     「複製其他天配置」蓋掉之後留下來的保護，不想為了刪隊把它打開。
+     所以刪隊走這一支：範圍寫死在 where 裡，一次只刪得掉一團裡的一隊。
+     刪掉幾格、裡面有誰都會寫進操作記錄。 */
+  deleteRosterTeam: async (payload: any) => {
+    const date = String(payload?.date ?? "").trim();
+    const session = String(payload?.session || "1");
+    const group = String(payload?.group ?? "").trim();
+    const team = String(payload?.team ?? "").trim();
+    if (!date || !group || !team) return { success: false, message: "缺少必要欄位" };
+
+    const { data: rows } = await db.from("roster_slots").select("name")
+      .eq("date_label", date).eq("session", session).eq("grp", group).eq("team", team);
+    const people = (rows ?? []).map((r: any) => String(r.name || "").trim()).filter(Boolean);
+
+    const { data, error } = await db.from("roster_slots").delete()
+      .eq("date_label", date).eq("session", session).eq("grp", group).eq("team", team)
+      .select("id");
+    if (error) return { success: false, message: error.message };
+
+    const who = payload.actorRoleName || payload.actorEmail || "有人";
+    const where = `「${date}」（${session === "2" ? "第二場" : "第一場"}）`;
+    const whom = people.length
+      ? `，原本排著 ${people.length} 人：${people.slice(0, 6).join("、")}${people.length > 6 ? " …等" : ""}`
+      : "（空的）";
+    await appendRosterLog(payload.actorEmail, payload.actorRoleName,
+      `${who} 刪掉了${where}${group}的「${team}」${whom}`);
+    return { success: true, removed: (data ?? []).length, people };
   },
 
   getAttendanceMonthOptions: async () => {
