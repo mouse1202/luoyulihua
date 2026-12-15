@@ -901,6 +901,70 @@
       border-color: #d4af37;
     }
 
+    /* 團名也是可以改的，長相跟隊名同一套，只是大一號。
+       寬度由 sizeGroupNameInput_ 照字數算，不然短名字後面會拖一條空白，
+       跟右邊的指揮欄中間空一大片。 */
+    .roster-group-name {
+      flex: 0 0 auto;
+      font-size: 18px;
+      font-weight: 900;
+      color: #FFFFEF;
+      letter-spacing: 2px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      padding: 2px 6px;
+    }
+
+    .roster-group-name:hover {
+      border-color: rgba(212, 168, 40, 0.35);
+    }
+
+    .roster-group-name:focus {
+      outline: none;
+      border-color: #f0d060;
+      background: #141414;
+    }
+
+    .roster-group-del {
+      flex: none;
+      margin-left: 6px;
+      width: 22px;
+      height: 22px;
+      line-height: 1;
+      padding: 0;
+      cursor: pointer;
+      color: #c8a45a;
+      background: transparent;
+      border: 1px solid #6B1023;
+      border-radius: 5px;
+    }
+
+    .roster-group-del:hover {
+      color: #ef8f8f;
+      border-color: #ef8f8f;
+    }
+
+    /* 「＋ 加一團」：整張排表的最後面，自己一列 */
+    .roster-group-add {
+      display: block;
+      width: 100%;
+      margin-top: 4px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-size: 15px;
+      letter-spacing: 2px;
+      color: #d4af37;
+      background: #0A0A0A;
+      border: 1px dashed #6B1023;
+      border-radius: 8px;
+    }
+
+    .roster-group-add:hover {
+      color: #f0d060;
+      border-color: #d4af37;
+    }
+
     /* 一隊都還沒加的時候，那一團底下給一句話，不要只是一片空白 */
     .roster-team-empty {
       flex: 1 1 100%;
@@ -3221,7 +3285,7 @@
 <script>
 (function () {
   var API = 'https://ggjdradkqlsncilqkovd.supabase.co/functions/v1/lylhapi';
-  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getClubList','saveClubList','getCommanderList','saveCommanderList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceStats','setDateLabelType','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','getRosterActivityLog','saveRoster','renameRosterTeam','deleteRosterTeam','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog','saveBattle','listBattles','getBattle','deleteBattle','getBattleAggregate','updateBattle','getBattleHistory','getPlayerTrend','getUnmatchedNames','renamePlayer','getPlayerAliases','deletePlayerAlias','markPlayerLeft','unmarkPlayerLeft','getPlayerLeftPreview','nameInUse','submitRenameRequest','getMyRenameRequest','cancelRenameRequest','listRenameRequests','approveRenameRequest','rejectRenameRequest','getPermissions','savePermissions','saveLotteryDraw','getLotteryLog','getLotterySpent','resetLotterySpent'];
+  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getClubList','saveClubList','getCommanderList','saveCommanderList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceStats','setDateLabelType','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','getRosterActivityLog','saveRoster','renameRosterTeam','deleteRosterTeam','renameRosterGroup','deleteRosterGroup','getRosterGroups','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog','saveBattle','listBattles','getBattle','deleteBattle','getBattleAggregate','updateBattle','getBattleHistory','getPlayerTrend','getUnmatchedNames','renamePlayer','getPlayerAliases','deletePlayerAlias','markPlayerLeft','unmarkPlayerLeft','getPlayerLeftPreview','nameInUse','submitRenameRequest','getMyRenameRequest','cancelRenameRequest','listRenameRequests','approveRenameRequest','rejectRenameRequest','getPermissions','savePermissions','saveLotteryDraw','getLotteryLog','getLotterySpent','resetLotterySpent'];
 
   // 排表匯出的職業底色。存的是不含 # 的六碼，argb() 會補上 FF。
   // 都是淺色系，配預設的黑字才看得清楚。
@@ -3275,12 +3339,15 @@
       var cmdMap = {}; commanders.forEach(function (c) { cmdMap[c.group] = c.name; });
       var groups = [], gIdx = {};
       rows.forEach(function (row) {
-        if (!(row.group in gIdx)) { gIdx[row.group] = groups.length; groups.push({ name:row.group, teams:[], tIdx:{} }); }
+        if (!(row.group in gIdx)) { gIdx[row.group] = groups.length; groups.push({ name:row.group, ord:Number(row.groupOrd) || 99, teams:[], tIdx:{} }); }
         var g = groups[gIdx[row.group]];
         if (!(row.team in g.tIdx)) { g.tIdx[row.team] = g.teams.length; g.teams.push({ name:row.team, bySlot:{}, maxSlot:0 }); }
         var t = g.teams[g.tIdx[row.team]];
         var slot = Number(row.slot); t.bySlot[slot] = row; t.maxSlot = Math.max(t.maxSlot, slot);
       });
+      // 團照排表上的順序，不是照列回來的先後（團名現在是自訂的）
+      groups.forEach(function (g, i) { g.i = i; });
+      groups.sort(function (a, b) { return (a.ord - b.ord) || (a.i - b.i); });
       var aoa = [], styleOps = [], merges = [];
       function st(r,c,s){ styleOps.push({ r:r, c:c, s:s }); }
       groups.forEach(function (group) {
@@ -4194,22 +4261,36 @@
     // 不是本幫在用的職業），跟這裡是兩回事，不用跟著改。
     var JOB_OPTIONS = ['龍吟', '碎夢', '素問', '九靈', '神相', '玄機', '潮光', '鐵衣', '血河', '滄瀾'];
 
-    /* 團的名字與指揮欄數是固定的；隊伍不是。
+    /* 團跟隊都是資料，不是設定。
 
-       隊伍以前也寫死在這裡（進攻各三隊、防守四隊），現在改成每一場
-       （日期＋場次）自己按＋加、自己取名、可以刪 —— 所以這份清單裡
-       沒有 teams 了，隊伍是資料不是設定，存在 roster_slots 的
-       (team, team_ord) 兩欄。 */
-    var ROSTER_GROUPS = [
-      { name: '團一進攻' },
-      { name: '團二進攻' },
-      // commanders：這一團有幾個指揮欄位，沒寫就是 1。指揮是掛在「團」上的，
-      // 跟隊伍無關，所以隊伍自由化完全沒有動到這一塊。
-      // 第一個的 key 就是團名（舊資料都是這樣存的，不能改），
-      // 第二個是「團名＋指揮二」—— roster_commanders 的唯一鍵是
-      // (date_label, session, grp)，換個 grp 就是另一筆，資料庫完全不用動。
+       隊：存在 roster_slots 的 (team, team_ord)。那張表本來就連空格子也寫一列，
+           所以「有哪幾隊」從列本身就看得出來。
+       團：存在 roster_groups（0040）。團不能用同一招 —— 一個團如果一隊都沒有，
+           roster_slots 裡完全沒有它的痕跡，加了團還沒排人就重整會整個消失。
+
+       下面這份只是「這一場還沒動過團」時的預設值，後端 getGroupsByDate 也有
+       一份一模一樣的。過去那 71 場都走預設，所以 0040 一列資料都不用搬。
+
+       commanders：這一團有幾個指揮欄，沒寫就是 1。指揮是掛在「團」上的，
+       跟隊伍無關。第一個的 key 就是團名（舊資料都是這樣存的），第二個是
+       「團名＋指揮二」—— roster_commanders 的唯一鍵是 (date_label, session, grp)，
+       換個 grp 就是另一筆。改團名時這兩筆都要搬，見後端 renameRosterGroup。 */
+    var ROSTER_GROUPS_DEFAULT = [
+      { name: '團一進攻', commanders: 1 },
+      { name: '團二進攻', commanders: 1 },
       { name: '防守團', commanders: 2 }
     ];
+
+    /* 現在畫面上這一場有哪幾團：[{ name, commanders }, …]。
+       陣列順序就是畫面順序，也就是存進去的 grp_ord（index + 1）。 */
+    var rosterGroups = ROSTER_GROUPS_DEFAULT.map(function (g) {
+      return { name: g.name, commanders: g.commanders };
+    });
+
+    // 最多幾團。跟隊伍一樣純粹是不想有人一路按到畫面爆掉。
+    var ROSTER_MAX_GROUPS = 8;
+    // 團名長度上限，跟後端 renameRosterGroup 的檢查同一個數字
+    var ROSTER_GROUP_NAME_MAX = 20;
 
     // 一團最多幾隊。沒有技術上的限制，純粹是不想有人一路按到畫面爆掉。
     var ROSTER_MAX_TEAMS = 12;
@@ -5507,8 +5588,10 @@
       var rows = result.rows || [];
       var commanders = result.commanders || [];
 
-      // 隊伍是每一場自己的，所以要先把結構換成這一場的，
-      // 下面那段 querySelectorAll('.roster-person-row') 才找得到對的格子
+      /* 團也是每一場自己的，而且格子的 dataset.group 與指揮欄的 key 都是團名，
+         所以順序是：先換團 → 再換隊 → 最後才填格子，
+         下面那段 querySelectorAll('.roster-person-row') 才找得到對的格子。 */
+      applyRosterGroups_(result.groups);
       applyRosterTeams_(rows);
 
       var bySlotKey = {};
@@ -5574,7 +5657,7 @@
       });
       var cmds = {};
       collectCommanders().forEach(function (c) { cmds[c.group] = c.name; });
-      return { slots: slots, commanders: cmds };
+      return { slots: slots, commanders: cmds, groupsKey: rosterGroupsKey_() };
     }
 
     function rosterRowSame_(a, b) {
@@ -5639,7 +5722,8 @@
 
     // 「複製其他天配置」：讓使用者選一個既有日期，把【那天‧目前這一場次】已存的排表配置
     // （各格職業/姓名/備註 + 各團指揮）複製到目前這天這一場，複製後立即存檔覆蓋。
-    // 隊伍/格子的結構是固定的，所以能複製的就是「誰排在哪一格 + 指揮」這份配置。
+    // 團與隊的結構也一起搬（兩個都是每一場自己的），所以複製過來的是整張排表：
+    // 有哪幾團、每團有哪幾隊、誰排在哪一格、各團指揮。
     function openCopyRosterConfigDialog() {
       var currentDate = getSharedDate();
 
@@ -5733,8 +5817,10 @@
         return;
       }
       var session = currentRosterSession;
-      var result = { rows: [], commanders: [] };
-      var pending = 2;
+      // groups 也要一起拿：團名現在是每一場自己的，不拿的話複製過來的格子
+      // 會對不到任何一團（畫面退回預設的三團），整份變空的
+      var result = { rows: [], commanders: [], groups: [] };
+      var pending = 3;
       var failed = false;
       function done() {
         if (failed) return;
@@ -5755,6 +5841,10 @@
         .withSuccessHandler(function (cmd) { result.commanders = cmd || []; done(); })
         .withFailureHandler(function () { result.commanders = []; done(); })
         .getCommandersByDate(srcDate, session);
+      google.script.run
+        .withSuccessHandler(function (gs) { result.groups = gs || []; done(); })
+        .withFailureHandler(function () { result.groups = []; done(); })
+        .getRosterGroups(srcDate, session);
     }
 
     // 排表工具的日期選單沒有「＋ 新增日期／場次」選項（只能選出勤系統新增過的日期），
@@ -5769,42 +5859,319 @@
       });
     }
 
+    /* 第一次打開排表時先用預設的三團畫出來，載到那一場的資料之後
+       applyRosterGroups_ 會整份換掉。 */
     function buildRosterForm() {
-      var list = document.getElementById('roster-list');
-      if (list.children.length > 0) return;
+      if (document.getElementById('roster-list').children.length > 0) return;
+      rebuildRosterGroups_();
+    }
 
-      ROSTER_GROUPS.forEach(function (group) {
-        var groupDiv = document.createElement('div');
-        groupDiv.className = 'roster-group';
+    /* ── 團：加、改名、刪 ──────────────────────────────
 
-        var groupTitle = document.createElement('div');
-        groupTitle.className = 'roster-group-title';
+       跟隊伍同一套做法，差別只在存的地方：團有自己的一列（roster_groups），
+       隊沒有（靠 roster_slots 的空格子撐著）。改名與刪團一樣各走一支 API —— 
+       團名同時是 roster_slots.grp 與 roster_commanders.grp 的值，
+       換個名字就是另外一批列，舊的會留下來變成幽靈團。 */
 
-        var groupNameSpan = document.createElement('span');
-        groupNameSpan.textContent = group.name;
-        groupTitle.appendChild(groupNameSpan);
+    // 照字數調輸入框寬度，不然短團名後面會拖一條空白，跟右邊的指揮欄黏不起來
+    function sizeGroupNameInput_(input) {
+      var n = Math.max(3, String(input.value || '').length);
+      input.style.width = 'calc(' + n + 'em + 24px)';
+    }
 
-        var cmdBox = document.createElement('div');
-        cmdBox.className = 'roster-commander-box';
-        rosterCommanderSlots_(group).forEach(function (c) {
-          var combo = createCommanderCombo(c.key, c.label);
-          cmdBox.appendChild(combo.label);
-          cmdBox.appendChild(combo.box);
-        });
-        groupTitle.appendChild(cmdBox);
+    function rosterGroupNode_(group) {
+      var nodes = Array.prototype.slice.call(document.querySelectorAll('#roster-list .roster-group'));
+      for (var i = 0; i < nodes.length; i++) {
+        if (nodes[i].dataset.group === group) return nodes[i];
+      }
+      return null;
+    }
 
-        groupDiv.appendChild(groupTitle);
+    function createRosterGroupNode_(group) {
+      var groupDiv = document.createElement('div');
+      groupDiv.className = 'roster-group';
+      groupDiv.dataset.group = group.name;
+      groupDiv.dataset.commanders = String(group.commanders || 1);
 
-        /* 隊伍是每一場自己的，所以這裡只建一個空的容器，
-           實際有哪幾隊由 rebuildRosterTeams_ 在載入那一場的時候填。 */
-        var teamRow = document.createElement('div');
-        teamRow.className = 'roster-team-row';
-        teamRow.dataset.group = group.name;
-        teamRow.appendChild(createAddTeamButton_(group.name));
+      var groupTitle = document.createElement('div');
+      groupTitle.className = 'roster-group-title';
 
-        groupDiv.appendChild(teamRow);
-        list.appendChild(groupDiv);
+      var nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.className = 'roster-group-name';
+      nameInput.value = group.name;
+      nameInput.maxLength = ROSTER_GROUP_NAME_MAX;
+      nameInput.title = '點一下就能改團名';
+      nameInput.readOnly = !hasPerm_('roster_save');
+      sizeGroupNameInput_(nameInput);
+      // 用 change 不用 input：每打一個字就去後端改名會變成一堆改名記錄
+      nameInput.onchange = function () { renameRosterGroupUI(groupDiv, nameInput); };
+      nameInput.onkeydown = function (e) { if (e.key === 'Enter') nameInput.blur(); };
+      groupTitle.appendChild(nameInput);
+
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'roster-group-del';
+      del.textContent = '✕';
+      del.title = '刪掉這一整團';
+      del.setAttribute('data-perm', 'roster_save');
+      if (!hasPerm_('roster_save')) del.classList.add('hidden');
+      del.onclick = function () { removeRosterGroup(groupDiv); };
+      groupTitle.appendChild(del);
+
+      var cmdBox = document.createElement('div');
+      cmdBox.className = 'roster-commander-box';
+      rosterCommanderSlots_(group).forEach(function (c) {
+        var combo = createCommanderCombo(c.key, c.label);
+        cmdBox.appendChild(combo.label);
+        cmdBox.appendChild(combo.box);
       });
+      groupTitle.appendChild(cmdBox);
+
+      groupDiv.appendChild(groupTitle);
+
+      /* 隊伍是每一場自己的，所以這裡只建一個空的容器，
+         實際有哪幾隊由 rebuildRosterTeams_ 在載入那一場的時候填。 */
+      var teamRow = document.createElement('div');
+      teamRow.className = 'roster-team-row';
+      teamRow.dataset.group = group.name;
+      teamRow.appendChild(createAddTeamButton_(group.name));
+      groupDiv.appendChild(teamRow);
+
+      return groupDiv;
+    }
+
+    function createAddGroupButton_() {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'roster-group-add';
+      btn.textContent = '＋ 加一團';
+      btn.title = '加一個團，團名可以直接點來改';
+      btn.setAttribute('data-perm', 'roster_save');
+      if (!hasPerm_('roster_save')) btn.classList.add('hidden');
+      btn.onclick = function () { addRosterGroup(); };
+      return btn;
+    }
+
+    // 照 rosterGroups 整份重畫（團的數量或名字一變就要重畫，
+    // 因為格子的 dataset.group 跟指揮欄的 key 都是團名）
+    function rebuildRosterGroups_() {
+      var list = document.getElementById('roster-list');
+      list.innerHTML = '';
+      rosterGroups.forEach(function (g) { list.appendChild(createRosterGroupNode_(g)); });
+      list.appendChild(createAddGroupButton_());
+      rosterGroups.forEach(function (g) { reflowRosterTeams_(g.name); });
+    }
+
+    // 載入某一場時先把團換成那一場的
+    function applyRosterGroups_(groups) {
+      var list = (groups && groups.length)
+        ? groups.slice().sort(function (a, b) { return (Number(a.ord) || 0) - (Number(b.ord) || 0); })
+        : ROSTER_GROUPS_DEFAULT;
+      rosterGroups = list.map(function (g) {
+        return { name: String(g.name), commanders: Number(g.commanders) === 2 ? 2 : 1 };
+      });
+      rebuildRosterGroups_();
+    }
+
+    // 畫面上目前的團，送去後端存
+    function collectRosterGroups_() {
+      return Array.prototype.slice.call(document.querySelectorAll('#roster-list .roster-group'))
+        .map(function (n, i) {
+          return {
+            name: n.dataset.group, ord: i + 1,
+            commanders: Number(n.dataset.commanders) || 1
+          };
+        });
+    }
+
+    // 團的結構有沒有變（名字、順序、指揮欄數），存檔時拿來判斷要不要送
+    function rosterGroupsKey_() {
+      return collectRosterGroups_().map(function (g) {
+        return g.name + '|' + g.ord + '|' + g.commanders;
+      }).join(',');
+    }
+
+    // 新團的預設名字。一定會被改掉，所以取個一看就知道要改的
+    function nextGroupName_(used) {
+      for (var i = 1; i <= ROSTER_MAX_GROUPS + 5; i++) {
+        var nm = i === 1 ? '新團' : ('新團' + i);
+        if (used.indexOf(nm) < 0) return nm;
+      }
+      return '新團' + Date.now();
+    }
+
+    function addRosterGroup() {
+      if (!hasPerm_('roster_save')) {
+        showAlertModal('你的身分（' + (currentAccessCategory || '未登入') + '）沒有改排表的權限');
+        return;
+      }
+      if (rosterGroups.length >= ROSTER_MAX_GROUPS) {
+        showAlertModal('最多 ' + ROSTER_MAX_GROUPS + ' 團');
+        return;
+      }
+      var name = nextGroupName_(rosterGroups.map(function (g) { return g.name; }));
+      rosterGroups.push({ name: name, commanders: 1 });
+      rosterTeams[name] = [];
+      var list = document.getElementById('roster-list');
+      list.insertBefore(createRosterGroupNode_(rosterGroups[rosterGroups.length - 1]),
+        list.querySelector('.roster-group-add'));
+      reflowRosterTeams_(name);
+      scheduleRosterAutoSave();
+    }
+
+    function renameRosterGroupUI(groupDiv, input) {
+      var from = groupDiv.dataset.group;
+      var to = String(input.value || '').trim();
+      function revert() { input.value = from; sizeGroupNameInput_(input); }
+
+      if (!to) { revert(); return; }
+      if (to === from) { input.value = to; sizeGroupNameInput_(input); return; }
+      if (to.length > ROSTER_GROUP_NAME_MAX) {
+        showAlertModal('團名最多 ' + ROSTER_GROUP_NAME_MAX + ' 個字');
+        revert(); return;
+      }
+      // 「團名指揮二」是第二個指揮欄的 key，團名本身叫這個會跟別團的指揮撞在一起
+      if (to.slice(-3) === '指揮二') {
+        showAlertModal('團名不能以「指揮二」結尾');
+        revert(); return;
+      }
+      if (rosterGroups.some(function (g) { return g.name === to; })) {
+        showAlertModal('這一場已經有一團叫「' + to + '」了');
+        revert(); return;
+      }
+
+      var date = getSharedDate(), session = currentRosterSession;
+      // 還沒送出去的改動先用舊團名存掉，不然它會在改名之後才送達，
+      // 等於把舊團名那一批格子又寫回去
+      flushPendingRosterSave(date, session);
+
+      function applyLocally() {
+        var i = rosterGroups.map(function (g) { return g.name; }).indexOf(from);
+        if (i >= 0) rosterGroups[i].name = to;
+        if (rosterTeams[from]) { rosterTeams[to] = rosterTeams[from]; delete rosterTeams[from]; }
+        /* 團名出現在四個地方：團的 dataset、隊伍那一排的 dataset、每一格的
+           dataset，還有指揮欄的 key。整份重畫最省事，也不會漏掉 —— 畫面上
+           已經填好的值會被下面的 reapply 補回去。 */
+        renameRosterBaselineGroup_(from, to);
+        var snapshot = snapshotRosterForm_();
+        rebuildRosterGroups_();
+        rosterGroups.forEach(function (g) { rebuildRosterTeams_(g.name, rosterTeams[g.name] || []); });
+        restoreRosterForm_(snapshot, from, to);
+      }
+
+      if (!(window.google && google.script && google.script.run)) { applyLocally(); return; }
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.success === false) { showAlertModal(res.message || '改名失敗'); revert(); return; }
+          applyLocally();
+        })
+        .withFailureHandler(function (err) { showAlertModal('改名失敗：' + err.message); revert(); })
+        .renameRosterGroup({
+          date: date, session: session, from: from, to: to,
+          actorEmail: currentAccessName, actorRoleName: currentAccessRoleName
+        });
+    }
+
+    // 改團名時把存檔基準的鍵一起搬（鍵裡面有團名），不然下一次存檔會整團重送
+    function renameRosterBaselineGroup_(from, to) {
+      if (!rosterBaseline) return;
+      var slots = {};
+      Object.keys(rosterBaseline.slots).forEach(function (k) {
+        slots[k.indexOf(from + '|') === 0 ? to + k.slice(from.length) : k] = rosterBaseline.slots[k];
+      });
+      rosterBaseline.slots = slots;
+      var cmds = {};
+      Object.keys(rosterBaseline.commanders).forEach(function (k) {
+        var nk = k === from ? to : (k === from + '指揮二' ? to + '指揮二' : k);
+        cmds[nk] = rosterBaseline.commanders[k];
+      });
+      rosterBaseline.commanders = cmds;
+    }
+
+    // 整份重畫之後把畫面上原本填好的值放回去（改團名時用）
+    function restoreRosterForm_(snapshot, from, to) {
+      Array.prototype.slice.call(document.querySelectorAll('#roster-list .roster-person-row'))
+        .forEach(function (row) {
+          var g = row.dataset.group === to ? from : row.dataset.group;
+          var saved = snapshot.slots[g + '|' + row.dataset.team + '|' + row.dataset.slot];
+          if (!saved) return;
+          var jobSelect = row.querySelector('.roster-job');
+          var nameSelect = row.querySelector('.roster-name');
+          jobSelect.value = saved.job || '';
+          nameSelect.innerHTML = buildRosterNameOptionsHtml(jobSelect.value);
+          if (saved.name) addGoneRosterOption_(nameSelect, saved.name);
+          nameSelect.value = saved.name || '';
+          row.querySelector('.roster-note').value = saved.note || '';
+        });
+      refreshAllRosterNameOptions();
+      Array.prototype.slice.call(document.querySelectorAll('.roster-cmd-name'))
+        .forEach(function (sel) {
+          var k = sel.dataset.group;
+          if (k === to) k = from;
+          else if (k === to + '指揮二') k = from + '指揮二';
+          var nm = snapshot.commanders[k] || '';
+          sel.innerHTML = buildCommanderNameOptionsHtml();
+          if (nm) addCommanderMissingOption_(sel, nm);
+          sel.value = nm;
+          syncRosterNameCustomUI(sel.parentElement);
+        });
+    }
+
+    function removeRosterGroup(groupDiv) {
+      if (!hasPerm_('roster_save')) {
+        showAlertModal('你的身分（' + (currentAccessCategory || '未登入') + '）沒有改排表的權限');
+        return;
+      }
+      var group = groupDiv.dataset.group;
+      if (rosterGroups.length <= 1) { showAlertModal('至少要留一團'); return; }
+      var teams = (rosterTeams[group] || []).length;
+      var people = Array.prototype.slice.call(groupDiv.querySelectorAll('.roster-name'))
+        .map(function (sel) { return String(sel.value || '').trim(); })
+        .filter(Boolean);
+
+      function go() {
+        var date = getSharedDate(), session = currentRosterSession;
+        flushPendingRosterSave(date, session);
+
+        function applyLocally() {
+          var i = rosterGroups.map(function (g) { return g.name; }).indexOf(group);
+          if (i >= 0) rosterGroups.splice(i, 1);
+          delete rosterTeams[group];
+          groupDiv.remove();
+          if (rosterBaseline) {
+            Object.keys(rosterBaseline.slots).forEach(function (k) {
+              if (k.indexOf(group + '|') === 0) delete rosterBaseline.slots[k];
+            });
+            delete rosterBaseline.commanders[group];
+            delete rosterBaseline.commanders[group + '指揮二'];
+          }
+          refreshAllRosterNameOptions();   // 被刪掉的人要馬上回到候補名單
+          scheduleRosterAutoSave();        // 剩下幾團的 grp_ord 會往前遞補
+        }
+
+        if (!(window.google && google.script && google.script.run)) { applyLocally(); return; }
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.success === false) { showAlertModal(res.message || '刪不掉'); return; }
+            applyLocally();
+          })
+          .withFailureHandler(function (err) { showAlertModal('刪不掉：' + err.message); })
+          .deleteRosterGroup({
+            date: date, session: session, group: group,
+            actorEmail: currentAccessName, actorRoleName: currentAccessRoleName
+          });
+      }
+
+      if (!teams && !people.length) { go(); return; }
+      showConfirmModal(
+        '刪掉「' + group + '」整團？',
+        people.length
+          ? '這一團底下有 ' + teams + ' 隊、排著 ' + people.length + ' 人：' +
+            people.slice(0, 8).join('、') + (people.length > 8 ? ' …等' : '') +
+            '。刪掉之後他們會回到右邊的候補名單，這一團的格子和指揮欄會直接消失。'
+          : '這一團底下有 ' + teams + ' 隊（都是空的），刪掉之後連同指揮欄一起消失。',
+        go);
     }
 
     /* ── 隊伍：加、改名、刪 ──────────────────────────────
@@ -5932,7 +6299,7 @@
     // 載回來的格子 → { 團名: [隊名, …] }，照 teamOrd 排
     function rosterTeamsFromRows_(rows) {
       var seen = {}, out = {};
-      ROSTER_GROUPS.forEach(function (g) { out[g.name] = []; });
+      rosterGroups.forEach(function (g) { out[g.name] = []; });
       (rows || []).forEach(function (r) {
         var g = r.group, t = r.team;
         if (!g || !t) return;
@@ -5955,7 +6322,7 @@
     function applyRosterTeams_(rows) {
       var struct = rosterTeamsFromRows_(rows);
       rosterTeams = {};
-      ROSTER_GROUPS.forEach(function (g) {
+      rosterGroups.forEach(function (g) {
         rosterTeams[g.name] = (struct[g.name] || []).slice();
         rebuildRosterTeams_(g.name, rosterTeams[g.name]);
       });
@@ -6344,6 +6711,11 @@
       var session = sessionOverride || currentRosterSession;
       var all = collectRosterData(); // 目前畫面上所有格子（含空白）
       var cmds = collectCommanders();
+      var groups = collectRosterGroups_();
+      // 團的結構變了也要存，哪怕一格都沒動 —— 剛加的團底下一隊都沒有，
+      // 它的存在只記在 roster_groups 那一列上
+      var groupsKey = rosterGroupsKey_();
+      var groupsChanged = !rosterBaseline || rosterBaseline.groupsKey !== groupsKey;
 
       var rows, commanders;
       if (!rosterBaseline) {
@@ -6351,7 +6723,7 @@
            60 格不帶任何資訊。現在不行：一隊的六格全空，本身就是「這一團有
            這一隊」這個資訊，不存的話按了＋重整就不見了。
            真正該跳過的只剩「連一隊都還沒有」。 */
-        if (!all.length) return;
+        if (!all.length && !groups.length) return;
         rows = all;
         commanders = cmds;
       } else {
@@ -6361,11 +6733,13 @@
         commanders = cmds.filter(function (c) {
           return (rosterBaseline.commanders[c.group] || '') !== c.name;
         });
-        if (!rows.length && !commanders.length) return; // 什麼都沒改就不用打後端
+        if (!rows.length && !commanders.length && !groupsChanged) return; // 什麼都沒改就不用打後端
       }
 
       var payload = {
         date: date, session: session, rows: rows, commanders: commanders,
+        // 團一向整份送（最多 8 列），後端 upsert 就是「加團」與「改順序」的落地處
+        groups: groups,
         /* 整份複製時，這一場原本有、來源沒有的隊伍要一起清掉。
            隊伍寫死的時候不會有這個問題（結構永遠一樣），現在會。
            只有這兩顆按鈕會帶，平常的自動存檔不帶。 */
@@ -6388,6 +6762,7 @@
               { name: r.name, job: r.job, note: r.note, isSecond: r.isSecond };
           });
           sentCmds.forEach(function (c) { rosterBaseline.commanders[c.group] = c.name; });
+          rosterBaseline.groupsKey = groupsKey;
         } else {
           rosterBaseline = snapshotRosterForm_();
         }
@@ -7561,22 +7936,26 @@
 
     /* 「團＋隊」照排表本身的順序，不要照字面排序（一隊二隊三隊會變一三二）。
        隊伍改成每一場自己加之後，順序只有那一場的格子知道，所以是從格子算的：
-       團照 ROSTER_GROUPS 的固定順序，隊照 teamOrd。 */
+       團照 groupOrd（來自 roster_groups），隊照 teamOrd —— 兩個都是每一場自己的。 */
     function teamOrderList_(rows) {
-      var byGroup = {}, seen = {};
+      var byGroup = {}, gOrd = {}, seen = {}, n = 0;
       (rows || []).forEach(function (r) {
         var k = r.group + ' ' + r.team;
         if (!r.group || !r.team || seen[k]) return;
-        seen[k] = true;
+        seen[k] = true; n++;
+        // 團序由後端照 roster_groups 填在每一列上 —— 這裡只拿得到格子，
+        // 拿不到團的清單，而團名現在是自訂的，照寫死的順序會全部掉到最後面
+        if (!(r.group in gOrd)) gOrd[r.group] = Number(r.groupOrd) || 99;
         (byGroup[r.group] || (byGroup[r.group] = []))
-          .push({ key: k, ord: Number(r.teamOrd) || 0, i: Object.keys(seen).length });
+          .push({ key: k, ord: Number(r.teamOrd) || 0, i: n });
       });
+      var groups = Object.keys(byGroup), firstSeen = {};
+      // 團序一樣時照它第一次出現的先後，不要讓順序每次重載都跳
+      groups.forEach(function (g, i) { firstSeen[g] = i; });
+      groups.sort(function (a, b) { return (gOrd[a] - gOrd[b]) || (firstSeen[a] - firstSeen[b]); });
       var out = [];
-      // 先照固定的團順序，再把資料裡出現、但不在清單上的團接在後面
-      var groups = ROSTER_GROUPS.map(function (g) { return g.name; });
-      Object.keys(byGroup).forEach(function (g) { if (groups.indexOf(g) < 0) groups.push(g); });
       groups.forEach(function (g) {
-        (byGroup[g] || [])
+        byGroup[g]
           .sort(function (a, b) { return (a.ord - b.ord) || (a.i - b.i); })
           .forEach(function (x) { out.push(x.key); });
       });
