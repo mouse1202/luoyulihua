@@ -456,6 +456,18 @@ async function getGroupsByDate(date: string, session: string) {
   }));
 }
 
+/* 下一個還沒被用掉的預設隊名：一隊…十隊，再往上就第 11 隊。
+   前端的 nextTeamName_ 是同一套規則，兩邊要一致 —— 整隊搬家撞名時
+   後端自己改名，前端拿回傳的名字顯示。 */
+const TEAM_NUM = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
+function nextFreeTeamName(used: Record<string, boolean>): string {
+  for (let i = 0; i < 20; i++) {
+    const nm = i < TEAM_NUM.length ? `${TEAM_NUM[i]}隊` : `第${i + 1}隊`;
+    if (!used[nm]) return nm;
+  }
+  return "";
+}
+
 /* 改團名／刪團之前要先把預設的那三團寫成真的列，不然沒有東西可以改。 */
 async function ensureRosterGroups(date: string, session: string) {
   const { data } = await db.from("roster_groups").select("id")
@@ -818,7 +830,7 @@ const PERM_FNS: Record<string, string[]> = {
   mem_trial: ["saveTrialList"],
   mem_club: ["saveClubList"],
   mem_commander: ["saveCommanderList"],
-  roster_save: ["saveRoster", "renameRosterTeam", "deleteRosterTeam",
+  roster_save: ["saveRoster", "renameRosterTeam", "deleteRosterTeam", "moveRosterTeam",
                 "renameRosterGroup", "deleteRosterGroup"],
   roster_log: ["getRosterActivityLog"],
   acc_list: ["getAllAccessRequests"],
@@ -921,6 +933,7 @@ const NEED_LEVEL: Record<string, "admin" | "export"> = {
   saveMemberList: "admin", saveGuestList: "admin", saveTrialList: "admin", saveClubList: "admin",
   saveCommanderList: "admin",
   saveRoster: "admin", renameRosterTeam: "admin", deleteRosterTeam: "admin",
+  moveRosterTeam: "admin",
   renameRosterGroup: "admin", deleteRosterGroup: "admin",
   deleteAllRecordsForDate: "admin", renameDateLabel: "admin",
   saveAttendanceDeadlineTime: "admin", clearAttendanceDeadlineTime: "admin",
@@ -1991,6 +2004,63 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     await appendRosterLog(payload.actorEmail, payload.actorRoleName,
       `${who} 刪掉了${where}${group}的「${team}」${whom}`);
     return { success: true, removed: (data ?? []).length, people };
+  },
+
+  /* 整隊搬到別團。
+
+     不能靠 saveRoster：它的鍵是 (日期,場次,團,隊,格號)，換個團就是另外六列，
+     舊團那六列會原封不動留下來變成幽靈隊伍 —— 跟改隊名、改團名同一個理由。
+
+     撞名自動讓路：團一進攻的「一隊」搬到已經有「一隊」的團二進攻，會變成
+     那一團下一個還沒被用掉的編號。擋下來要求先改名比較可預測，但兩團都有
+     「一隊」是最常見的情況，每次都先改一次名太煩。改掉的名字會回傳，
+     前端要顯示出來，不然人會以為自己看錯。
+
+     同一團內換位置不走這裡：那只動 team_ord，saveRoster 本來就寫得動。 */
+  moveRosterTeam: async (payload: any) => {
+    const date = String(payload?.date ?? "").trim();
+    const session = String(payload?.session || "1");
+    const from = String(payload?.from ?? "").trim();
+    const to = String(payload?.to ?? "").trim();
+    const team = String(payload?.team ?? "").trim();
+    if (!date || !from || !to || !team) return { success: false, message: "缺少必要欄位" };
+    if (from === to) return { success: true, moved: 0, team };
+
+    const groups = await getGroupsByDate(date, session);
+    if (!groups.some((g: any) => g.name === to)) {
+      return { success: false, message: `這一場沒有「${to}」這一團` };
+    }
+
+    const { data: there } = await db.from("roster_slots").select("team,team_ord")
+      .eq("date_label", date).eq("session", session).eq("grp", to);
+    const used: Record<string, boolean> = {};
+    let maxOrd = 0;
+    (there ?? []).forEach((r: any) => {
+      used[String(r.team)] = true;
+      maxOrd = Math.max(maxOrd, Number(r.team_ord) || 0);
+    });
+
+    let name = team;
+    if (used[name]) {
+      name = nextFreeTeamName(used);
+      if (!name) return { success: false, message: `${to}的隊伍已經滿了` };
+    }
+
+    const { data, error } = await db.from("roster_slots")
+      .update({ grp: to, team: name, team_ord: maxOrd + 1 })
+      .eq("date_label", date).eq("session", session).eq("grp", from).eq("team", team)
+      .select("id,name");
+    if (error) return { success: false, message: error.message };
+    if (!data || data.length === 0) return { success: false, message: `${from}裡找不到「${team}」` };
+
+    const people = data.map((r: any) => String(r.name || "").trim()).filter(Boolean);
+    const who = payload.actorRoleName || payload.actorEmail || "有人";
+    const where = `「${date}」（${session === "2" ? "第二場" : "第一場"}）`;
+    const asName = name === team ? "" : `，改名為「${name}」`;
+    const whom = people.length ? `，連 ${people.length} 人一起` : "（空的）";
+    await appendRosterLog(payload.actorEmail, payload.actorRoleName,
+      `${who} 把${where}${from}的「${team}」整隊搬到${to}${asName}${whom}`);
+    return { success: true, moved: data.length, team: name, renamed: name !== team, people };
   },
 
   /* 改團名。

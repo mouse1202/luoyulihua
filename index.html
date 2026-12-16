@@ -881,6 +881,25 @@
       border-color: #ef8f8f;
     }
 
+    /* 「整隊搬家」：跟 ✕ 同一個盒子大小，但不是危險操作，所以邊框用金的 */
+    .roster-team-move {
+      flex: none;
+      width: 22px;
+      height: 22px;
+      line-height: 1;
+      padding: 0;
+      cursor: pointer;
+      color: #c8a45a;
+      background: transparent;
+      border: 1px solid rgba(212, 168, 40, 0.45);
+      border-radius: 5px;
+    }
+
+    .roster-team-move:hover {
+      color: #f0d060;
+      border-color: #d4af37;
+    }
+
     /* 「＋ 加一隊」：隊伍那一排的最後面，本身也是一個 flex 項目，
        所以隊伍滿一排時它會跟著換行，不會被擠出去。 */
     .roster-team-add {
@@ -3285,7 +3304,7 @@
 <script>
 (function () {
   var API = 'https://ggjdradkqlsncilqkovd.supabase.co/functions/v1/lylhapi';
-  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getClubList','saveClubList','getCommanderList','saveCommanderList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceStats','setDateLabelType','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','getRosterActivityLog','saveRoster','renameRosterTeam','deleteRosterTeam','renameRosterGroup','deleteRosterGroup','getRosterGroups','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog','saveBattle','listBattles','getBattle','deleteBattle','getBattleAggregate','updateBattle','getBattleHistory','getPlayerTrend','getUnmatchedNames','renamePlayer','getPlayerAliases','deletePlayerAlias','markPlayerLeft','unmarkPlayerLeft','getPlayerLeftPreview','nameInUse','submitRenameRequest','getMyRenameRequest','cancelRenameRequest','listRenameRequests','approveRenameRequest','rejectRenameRequest','getPermissions','savePermissions','saveLotteryDraw','getLotteryLog','getLotterySpent','resetLotterySpent'];
+  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getClubList','saveClubList','getCommanderList','saveCommanderList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceStats','setDateLabelType','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','getRosterActivityLog','saveRoster','renameRosterTeam','deleteRosterTeam','moveRosterTeam','renameRosterGroup','deleteRosterGroup','getRosterGroups','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog','saveBattle','listBattles','getBattle','deleteBattle','getBattleAggregate','updateBattle','getBattleHistory','getPlayerTrend','getUnmatchedNames','renamePlayer','getPlayerAliases','deletePlayerAlias','markPlayerLeft','unmarkPlayerLeft','getPlayerLeftPreview','nameInUse','submitRenameRequest','getMyRenameRequest','cancelRenameRequest','listRenameRequests','approveRenameRequest','rejectRenameRequest','getPermissions','savePermissions','saveLotteryDraw','getLotteryLog','getLotterySpent','resetLotterySpent'];
 
   // 排表匯出的職業底色。存的是不含 # 的六碼，argb() 會補上 FF。
   // 都是淺色系，配預設的黑字才看得清楚。
@@ -5737,9 +5756,7 @@
       if (allLabels.length === 0) { showAlertModal('目前沒有其他日期可以複製'); return; }
 
       var sessionText = (currentRosterSession === '2') ? '第二場' : '第一場';
-      var esc = function (v) {
-        return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-      };
+      var esc = escHtml_;
 
       // 跨月之後清單會變長，依月份分組，不然是一長串找不到東西。
       // 新的月份排前面 —— 要複製的通常是最近幾場。
@@ -6264,6 +6281,16 @@
       nameInput.onkeydown = function (e) { if (e.key === 'Enter') nameInput.blur(); };
       title.appendChild(nameInput);
 
+      var mv = document.createElement('button');
+      mv.type = 'button';
+      mv.className = 'roster-team-move';
+      mv.textContent = '⇄';
+      mv.title = '整隊搬到別團，或換一下在這一團裡的位置';
+      mv.setAttribute('data-perm', 'roster_save');
+      if (!hasPerm_('roster_save')) mv.classList.add('hidden');
+      mv.onclick = function () { openMoveTeamDialog_(group, teamDiv); };
+      title.appendChild(mv);
+
       var del = document.createElement('button');
       del.type = 'button';
       del.className = 'roster-team-del';
@@ -6414,6 +6441,157 @@
           date: date, session: session, group: group, from: from, to: to,
           actorEmail: currentAccessName, actorRoleName: currentAccessRoleName
         });
+    }
+
+    /* 塞進 innerHTML 的字串都要過這裡。隊名與團名是使用者自己打的，
+       裡面可以有引號跟角括號。 */
+    function escHtml_(v) {
+      return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    }
+
+    /* ── 整隊搬家 ──────────────────────────────────────
+
+       一顆「⇄」開一個小視窗，同時選「移到哪一團」和「排第幾個」。兩件事
+       合在一起是因為它們其實是同一個動作：選同一團就是換位置，選別團就是
+       搬家。分成兩組按鈕的話，隊伍標題那一列會擠到放不下（欄寬只有 260px）。
+
+       沒有做拖拉。隊伍是 flex 換行排版、頁面要捲動、手機還要處理觸控，
+       「拖到哪裡算數」的視覺回饋比功能本身還花工，而且手機上很難拖準。
+
+       換位置不用打後端：那只改 team_ord，resaveRosterTeamOrder_ 會把整團
+       重存一次。搬到別團才要 —— saveRoster 的鍵含團名，換個團就是另外六列，
+       舊團那六列會留下來變成幽靈隊伍。 */
+    function openMoveTeamDialog_(group, teamDiv) {
+      if (!hasPerm_('roster_save')) {
+        showAlertModal('你的身分（' + (currentAccessCategory || '未登入') + '）沒有改排表的權限');
+        return;
+      }
+      var team = teamDiv.dataset.team;
+      var names = rosterGroups.map(function (g) { return g.name; });
+      if (names.length <= 1 && (rosterTeams[group] || []).length <= 1) {
+        showAlertModal('只有這一隊，沒有地方可以搬');
+        return;
+      }
+      var here = (rosterTeams[group] || []).indexOf(team);
+
+      var overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.innerHTML =
+        '<div class="modal-box">' +
+          '<div class="modal-title">搬動「' + escHtml_(team) + '」</div>' +
+          '<div class="modal-hint">整隊連人帶備註一起搬，' + TEAM_SIZE + ' 格都跟著走，指揮不會動。' +
+            '選同一團就只是換位置。目標那一團已經有同名的隊伍時，會自動改成下一個還沒用掉的編號。</div>' +
+          '<select class="modal-input" id="move-team-group"></select>' +
+          '<select class="modal-input" id="move-team-pos"></select>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="modal-btn modal-btn-cancel">取消</button>' +
+            '<button type="button" class="modal-btn modal-btn-confirm">搬過去</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(overlay);
+
+      var gSel = overlay.querySelector('#move-team-group');
+      var pSel = overlay.querySelector('#move-team-pos');
+      gSel.innerHTML = names.map(function (n) {
+        return '<option value="' + escHtml_(n) + '"' + (n === group ? ' selected' : '') + '>' +
+          escHtml_(n) + (n === group ? '（原本這一團）' : '') + '</option>';
+      }).join('');
+
+      // 位置的選項數量跟著目標團變：搬到別團會多一個位子，留在原團不會
+      function fillPos() {
+        var to = gSel.value;
+        var n = (rosterTeams[to] || []).length + (to === group ? 0 : 1);
+        var preset = to === group ? here + 1 : n;
+        var out = [];
+        for (var i = 1; i <= Math.max(1, n); i++) {
+          out.push('<option value="' + i + '"' + (i === preset ? ' selected' : '') + '>' +
+            '排第 ' + i + ' 個' + (i === 1 ? '（最前面）' : (i === n ? '（最後面）' : '')) + '</option>');
+        }
+        pSel.innerHTML = out.join('');
+      }
+      fillPos();
+      gSel.onchange = fillPos;
+
+      function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+      overlay.querySelector('.modal-btn-cancel').onclick = close;
+      overlay.onclick = function (e) { if (e.target === overlay) close(); };
+      overlay.querySelector('.modal-btn-confirm').onclick = function () {
+        var to = gSel.value;
+        var pos = Math.max(1, Number(pSel.value) || 1) - 1;
+        close();
+        if (to === group && pos === here) return;   // 什麼都沒改
+        moveRosterTeamTo_(group, teamDiv, to, pos);
+      };
+    }
+
+    function moveRosterTeamTo_(group, teamDiv, to, pos) {
+      var team = teamDiv.dataset.team;
+      var date = getSharedDate(), session = currentRosterSession;
+      // 還沒送出去的改動先用舊的團／隊存掉，不然它會在搬家之後才送達，
+      // 等於把舊位置那六列又寫回去
+      flushPendingRosterSave(date, session);
+
+      function applyLocally(newName) {
+        var fromList = rosterTeams[group] || (rosterTeams[group] = []);
+        var i = fromList.indexOf(team);
+        if (i >= 0) fromList.splice(i, 1);
+        var toList = rosterTeams[to] || (rosterTeams[to] = []);
+        toList.splice(Math.min(pos, toList.length), 0, newName);
+
+        // 隊名與團名都寫在 dataset 上（存檔是從 DOM 收的），兩個都要改
+        teamDiv.dataset.team = newName;
+        var nameInput = teamDiv.querySelector('.roster-team-name');
+        if (nameInput) nameInput.value = newName;
+        Array.prototype.slice.call(teamDiv.querySelectorAll('.roster-person-row'))
+          .forEach(function (r) { r.dataset.group = to; r.dataset.team = newName; });
+        rebindRosterTeamNode_(teamDiv, to);
+
+        var row = rosterTeamRow_(to);
+        var sibs = Array.prototype.slice.call(row.querySelectorAll('.roster-team'))
+          .filter(function (n) { return n !== teamDiv; });
+        row.insertBefore(teamDiv, sibs[pos] || row.querySelector('.roster-team-add'));
+
+        reflowRosterTeams_(group);
+        reflowRosterTeams_(to);
+        /* 兩團的 team_ord 都變了，整份重存。resaveRosterTeamOrder_ 會把那一團的
+           存檔基準清掉，所以搬過去那六列一定會被當成「有改」重送一次 —— 連帶
+           把後端暫時給的順序修正成畫面上的順序。 */
+        resaveRosterTeamOrder_(group);
+        if (to !== group) resaveRosterTeamOrder_(to);
+        /* 自動改名一定要講出來。原本是寫在存檔提示那一行，但那一行一秒後就被
+           「已自動儲存」蓋掉了，等於沒講 —— 隊名被改掉是會嚇到人的事，用視窗。 */
+        if (newName !== team) {
+          showAlertModal(to + '已經有一隊叫「' + team + '」了，所以搬過去的這一隊改名為「' +
+            newName + '」。人跟備註都沒有變動，要改名直接點標題就好。');
+        }
+      }
+
+      // 同一團內換位置只動 team_ord，saveRoster 寫得動，不用打搬家的 API
+      if (to === group) { applyLocally(team); return; }
+      if (!(window.google && google.script && google.script.run)) { applyLocally(team); return; }
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.success === false) { showAlertModal(res.message || '搬不過去'); return; }
+          applyLocally((res && res.team) || team);
+        })
+        .withFailureHandler(function (err) { showAlertModal('搬不過去：' + err.message); })
+        .moveRosterTeam({
+          date: date, session: session, from: group, to: to, team: team,
+          actorEmail: currentAccessName, actorRoleName: currentAccessRoleName
+        });
+    }
+
+    /* 隊伍節點上的三個按鈕都把「它屬於哪一團」記在 closure 裡（建立時就綁死了），
+       搬到別團之後那三顆還指著舊團，所以要重綁。整個節點重建比較省事，但那樣
+       畫面上已經填好、還沒存檔的值會不見。 */
+    function rebindRosterTeamNode_(teamDiv, group) {
+      var nameInput = teamDiv.querySelector('.roster-team-name');
+      if (nameInput) nameInput.onchange = function () { renameRosterTeamUI(group, teamDiv, nameInput); };
+      var mv = teamDiv.querySelector('.roster-team-move');
+      if (mv) mv.onclick = function () { openMoveTeamDialog_(group, teamDiv); };
+      var del = teamDiv.querySelector('.roster-team-del');
+      if (del) del.onclick = function () { removeRosterTeam(group, teamDiv); };
     }
 
     function removeRosterTeam(group, teamDiv) {
