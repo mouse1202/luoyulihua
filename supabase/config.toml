@@ -1,0 +1,6 @@
+# Supabase CLI 3.x 開始規定專案裡一定要有這個檔，不然 functions deploy 會直接
+# 報「Missing required field in config: project_id」。2.x 不用，所以這個專案
+# 一路到 2026/12 都沒有它 —— npx 抓到 3.6.0 的那天就壞了。
+#
+# 裡面沒有任何祕密：project_id 就是網址上那串，密碼與金鑰一律不進 repo。
+project_id = "ggjdradkqlsncilqkovd"
