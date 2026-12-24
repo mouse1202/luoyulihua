@@ -4,17 +4,20 @@
 
 | 檔案 | 做什麼 |
 |---|---|
-| `serve.js` | 本機預覽用的靜態伺服器。`node tools/serve.js` → http://localhost:5173 |
+| `serve.js` | 本機預覽用的靜態伺服器。加 `--stub` 會掛上假後端。 |
+| `stub.js` | 記憶體假後端。攔 fetch，用假資料回答，可以在 localhost 真的動手操作排表工具，完全不碰正式站、也不用輸入密碼。`window.__STUB` 看得到內容。 |
 | `check.js` | `index.html` 的三塊 inline script 各自編譯得過嗎。**改完 index.html 一定要跑這支** —— 整份網頁是單一檔案，一個語法錯誤就全白。 |
 | `crosscheck.js` | 前端的 `FNS` 清單 vs 後端 `handlers` 的鍵，一一對得上嗎。加新 API 時兩邊漏一邊的話，線上會回「未知的函式」。 |
 | `prejoincheck.js` | 存名單時「自動補 X」那道保險絲還在嗎。見下。 |
+| `rostercheck.js` | 排表工具的回歸測試（88 條）：團／隊／搬家／存檔／後端對帳／純函式。 |
 | `deploy.ps1` | 部署後端。`--no-verify-jwt` 不能拿掉，拿掉整個 API 會回 401。 |
 
 ## 為什麼有 prejoincheck.js
 
 2026/12/21 12:55，86 個人、46 場、2026 格原本「沒有紀錄」的出勤被寫成 X。
 在這套系統裡「沒有紀錄」＝ 視同出勤，所以那等於 2026 次出勤變成缺席。
-（備份：`_bak_prejoin_x_20261221`。11/13 也發生過一次：`_bak_prejoin_x_20261113`。）
+（備份：`_bak_prejoin_x_20261221`。11/13 也發生過一次，那次的備份
+`_bak_prejoin_x_20261113` 確認復原完成後已經刪掉。）
 
 原因是 `saveByCategory` 存名單是「讀出原本有誰 → 整份刪掉 → 整份插回去」，
 三步沒有交易保護。那天同一個操作跑了兩次，第二個在第一個「刪光」之後、
@@ -28,8 +31,24 @@
 
 這些工具本來放在暫存目錄，被系統清掉過兩次。放進 git 就不會再不見。
 
+## 怎麼跑
+
+```
+node tools/check.js
+node tools/crosscheck.js
+node tools/prejoincheck.js
+node tools/rostercheck.js
+```
+
+要用手操作網頁的話：
+
+```
+node tools/serve.js --stub      # → http://localhost:5173
+```
+
+假後端開場有兩場資料：`1205幫戰` 排過（三團、三隊、九個人、含指揮二），
+`1212幫戰` 完全沒排過（團要退回三個預設）。重新整理就回到初始狀態。
+
 ## 還沒補回來的
 
-`rostercheck.js`（排表工具的 94 條回歸測試）和 `springcheck.js`（50 條）
-在清理時一起沒了，要重寫。`stub.js`（本機假後端，配 serve.js 用來在
-localhost 實際操作網頁）也是。
+`springcheck.js`（50 條）在暫存目錄被清掉時沒了，還沒重寫。
