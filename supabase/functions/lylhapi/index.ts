@@ -320,9 +320,18 @@ async function saveByCategory(category: string, rows: any[], opts?: any) {
         message: `目前有 ${had} 人，這次只剩 ${incoming} 人` };
     }
   }
-  // 整份刪掉之前先記下本來有誰，才分得出這次哪幾個是新加的
-  const { data: wasThere } = await db.from("roster_members").select("name").eq("category", category);
+  /* 整份刪掉之前先記下本來有誰，才分得出這次哪幾個是新加的。
+
+     這一個讀取是「誰是新加的」唯一的依據，而「新加的」會被自動補 X。
+     它讀歪了（錯誤、回 null、或是被另一個同時在跑的存名單刪到一半讀到）
+     就會把整份名單當成新入幫的人，替所有人補一整排 X —— 12/21 就是這樣，
+     86 個人、46 場、2026 筆（備份在 _bak_prejoin_x_20261221）。
+     所以它是全檔唯一需要「讀到的東西要跟別的來源對得起來」的查詢。 */
+  const { data: wasThere, error: wasErr } = await db.from("roster_members")
+    .select("name").eq("category", category);
   const hadNames = new Set((wasThere ?? []).map((r: any) => String(r.name)));
+  // had 是上面用 count 算的，兩個來源對不上就代表名單在這中間被動過
+  const hadNamesTrusted = !wasErr && hadNames.size === had;
 
   await chk(db.from("roster_members").delete().eq("category", category).select("id"));
   // squad 只有主名單會送上來；外援／試訓送空字串，存成 null（check 約束只收那三種值）
@@ -340,6 +349,27 @@ async function saveByCategory(category: string, rows: any[], opts?: any) {
   if (category === "member") {
     const added = clean.filter((r) => !hadNames.has(String(r.name)))
       .map((r) => ({ name: String(r.name), job: String(r.job ?? "") }));
+
+    /* 保險絲：一次補 X 補到半份名單以上，那不是真的來了那麼多新人，
+       是上面那個讀取讀歪了。真實情況一次加的是個位數。
+
+       門檻設成「≥10 人而且佔整份名單一半以上」：一次加 12 個人進 86 人的
+       名單還是過得去，只有「整份都被當成新人」這種才擋。
+
+       擋下來不會讓存名單失敗 —— 名單本身存得好好的，只是不補 X。
+       補 X 可以事後手動補，補錯了要一格一格清。 */
+    const bulk = added.length >= 10 && added.length * 2 >= clean.length;
+    if (added.length > 0 && (!hadNamesTrusted || bulk)) {
+      const why = !hadNamesTrusted
+        ? `讀到的名單是 ${hadNames.size} 人、實際上有 ${had} 人，對不起來`
+        : `${clean.length} 人的名單裡有 ${added.length} 個被當成新人，太多了`;
+      await appendActivityLog(opts?.actorEmail ?? "", opts?.actorRoleName ?? "",
+        `名單存好了，但沒有自動補 X：${why}。` +
+        `保險起見這次跳過，請確認名單正確之後再手動處理。`);
+      return { success: true, count: clean.length,
+        preJoin: { labels: 0, written: 0, names: [], blocked: true, why } };
+    }
+
     if (added.length > 0) {
       const res = await markPreJoinAbsent_(added);
       preJoin = { ...res, names: added.map((a) => a.name) };

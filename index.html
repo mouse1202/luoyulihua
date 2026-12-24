@@ -13831,8 +13831,14 @@
        順序很重要：rename_player 會把名單那一行的名字一起改掉，所以改完之後
        後端看到的「這次新加的人」就不含這個名字了，也就不會再補 X。 */
     function renameThenSave_(oldName, newName, force, merge, clearAutoX) {
+      /* 改名這幾秒也要鎖住按鈕。saveMemberListData 自己會鎖，但它是改名成功
+         之後才被叫到的 —— 中間那幾秒按鈕是活的，再按一下就會開第二條平行的
+         流程，兩個存名單同時跑。12/21 整份名單被當成新人補了 2026 筆 X，
+         就是兩個存名單交錯造成的。 */
+      lockMemberSaveBtn_(true);
       google.script.run.withSuccessHandler(function (res) {
         if (!res || !res.success) {
+          lockMemberSaveBtn_(false);
           handleRenameFailure_(res, oldName, newName, merge, clearAutoX,
             function (m, c) { renameThenSave_(oldName, newName, force, m, c); },
             '改名沒有成功，名單也還沒存：\n\n');
@@ -13845,8 +13851,16 @@
           '「' + oldName + '」這個名字已經不存在。';
         saveMemberListData(force, true);
       }).withFailureHandler(function (err) {
+        lockMemberSaveBtn_(false);
         showAlertModal('改名失敗，名單也還沒存：' + err.message);
       }).renamePlayer(oldName, newName, currentAccessRoleName, !!merge, !!clearAutoX);
+    }
+
+    function lockMemberSaveBtn_(lock) {
+      var b = document.getElementById('member-save-btn');
+      if (!b) return;
+      b.disabled = !!lock;
+      b.textContent = lock ? '儲存中...' : '儲存名單';
     }
 
     function saveMemberListData(force, renameOk) {
@@ -13964,8 +13978,7 @@
       if (force) opts.force = true;
 
       var saveBtn = document.getElementById('member-save-btn');
-      saveBtn.disabled = true;
-      saveBtn.textContent = '儲存中...';
+      lockMemberSaveBtn_(true);
 
       /* 四份名單各自是一項權限，沒權限的那份不送。
          送上去只會被後端擋下來、跳一個失敗視窗，而且另外幾份已經存進去了。 */
@@ -13985,8 +13998,7 @@
       function checkDone() {
         pending--;
         if (pending > 0) return;
-        saveBtn.disabled = false;
-        saveBtn.textContent = '儲存名單';
+        lockMemberSaveBtn_(false);
         if (!hadError) {
           /* 存成功之後，下次比對的基準改成這次存進去的人數。
              只更新真的有存的那幾份 —— 略過的那份畫面上可能被改過但沒存進去，
@@ -14017,6 +14029,13 @@
             if (res && res.success === false) {
               hadError = true;
               showAlertModal(label + '沒有儲存：' + (res.message || '') + '\n\n請重新整理頁面確認名單後再存。');
+            } else if (res && res.preJoin && res.preJoin.blocked) {
+              /* 後端的保險絲跳了：名單存好了，但沒有自動補 X。
+                 這件事一定要講 —— 不講的話，真的有新人加進來時
+                 人家會以為系統幫他補好了，其實沒有。 */
+              preJoinNote = '\n\n⚠ 這次沒有自動補 X：' + (res.preJoin.why || '判斷不出誰是新加的') + '。\n' +
+                '名單本身已經存好了。如果這次真的有新人加進來，' +
+                '請到出勤系統確認他入幫前的場次要不要記 X。';
             } else if (res && res.preJoin && res.preJoin.written > 0) {
               var p = res.preJoin;
               preJoinNote = '\n\n新加進主名單的 ' + p.names.length + ' 人（' +
@@ -14037,8 +14056,7 @@
         console.log('trial list data (local preview, no GAS backend):', trialData);
         console.log('commander list data (local preview, no GAS backend):', commanderData);
         showAlertModal('本機預覽模式，未連接 Google Apps Script，資料未送出。\n(可按 F12 開主控台查看資料)');
-        saveBtn.disabled = false;
-        saveBtn.textContent = '儲存名單';
+        lockMemberSaveBtn_(false);
       }
     }
 
