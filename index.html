@@ -1405,6 +1405,15 @@
       font-weight: 700;
     }
 
+    /* 白牌打白底。顏色刻意跟黃藍兩張牌拉開 —— 那兩張是扣分的，
+       白牌不是處分，是「這一場不計分」。 */
+    #attendance-view .attendance-row-white .attendance-status {
+      background: #e8e8e8;
+      border-color: #ffffff;
+      color: #1a1a1a;
+      font-weight: 700;
+    }
+
     .attendance-name:focus,
     .attendance-job:focus,
     .attendance-status:focus {
@@ -2610,7 +2619,8 @@
 
     .st-row {
       display: grid;
-      grid-template-columns: 1.35fr .68fr .56fr .46fr .62fr .46fr .58fr .46fr .46fr .46fr .58fr .68fr .58fr .58fr .58fr .6fr;
+      /* 姓名 職業 身分 出勤 未登記 請假 臨時 黃牌 藍牌 X 白牌 應出席 出勤率 出勤分 影片分 指揮分 總分 */
+      grid-template-columns: 1.35fr .68fr .56fr .46fr .62fr .46fr .58fr .46fr .46fr .46fr .46fr .58fr .68fr .58fr .58fr .58fr .6fr;
       gap: 6px; align-items: center; padding: 7px 10px;
       border: 1px solid #2a0a12; border-radius: 6px; margin-bottom: 4px;
       color: #FFFFEF; font-size: 12.5px; text-align: center;
@@ -3750,6 +3760,15 @@
                 <div class="roster-substitutes-title">臨時請假<span id="roster-both-temp-leave-count"></span></div>
                 <div class="roster-substitutes-list" id="roster-both-temp-leave-list"></div>
               </div>
+              <!-- 白牌。上面三格是「那天不在的人」，這一格不是 ——
+                   白牌的人照樣在候補池裡、排得進格子，只是這一場不計出勤分。
+                   所以刻意不照身分組拆成三格：白牌跟身分組無關，拆開只會讓
+                   左欄變長、每格剩兩三個人。 -->
+              <div class="roster-substitutes-panel roster-substitutes-panel-short">
+                <div class="roster-substitutes-group">白牌</div>
+                <div class="roster-substitutes-title">這一場不計分<span id="roster-white-count"></span></div>
+                <div class="roster-substitutes-list" id="roster-white-list"></div>
+              </div>
             </div>
             <div class="roster-list" id="roster-list"></div>
             <div class="roster-sidebar">
@@ -3861,6 +3880,10 @@
             <div class="attendance-stat-box">
               <span class="attendance-stat-value" id="stat-blue">0</span>
               <span class="attendance-stat-label">藍牌數</span>
+            </div>
+            <div class="attendance-stat-box">
+              <span class="attendance-stat-value" id="stat-white">0</span>
+              <span class="attendance-stat-label">白牌數</span>
             </div>
           </div>
           <div class="member-section-title">主要成員（幫眾＋俱樂部）</div>
@@ -4542,7 +4565,8 @@
        臨時請假一起保護：一樣是本人登記的，差別只在講的時間早晚。 */
     /* 黃牌、藍牌一起保護：兩個都是管理／文書一個一個記上去的，
        被「全員調整成出勤」一次洗掉的話，誰被記過、誰中途消失就查不出來了。 */
-    var BULK_KEEP_STATUSES = ['請假', '臨時請假', '黃牌', '藍牌'];
+    /* 白牌一起保護：那是「這一場他的成績不計」，被整批蓋掉就看不出來了。 */
+    var BULK_KEEP_STATUSES = ['請假', '臨時請假', '黃牌', '藍牌', '白牌'];
 
     var SQUAD_OPTIONS = ['幫眾', '俱樂部', '幫眾&俱樂部'];
     var SQUAD_DEFAULT = '幫眾';
@@ -4578,7 +4602,16 @@
        黃牌藍牌都不會被排進格子 —— 中途消失是比賽當下才知道的事，本來就不是
        預先排表要考慮的，所以排表側邊欄也不另外開一個藍牌窗格。已經排進
        格子的人後來被記藍牌，名字會自己變成「某某（藍牌）」（goneRosterLabel_）。 */
-    var ATTENDANCE_STATUS_OPTIONS = ['出勤', '請假', '臨時請假', 'X', '黃牌', '藍牌'];
+    /* 白牌跟前面六種都不一樣的兩點：
+         · 出勤率完全不算 —— 分子分母都不進，跟 X 同一邊（黃牌藍牌是算分母不算出勤）
+         · 排表照樣收他 —— 白牌是「這一場不計分」，不是「不能打」，
+           所以他留在候補池和姓名下拉裡，另外在左欄多一格列出來 */
+    var ATTENDANCE_STATUS_OPTIONS = ['出勤', '請假', '臨時請假', 'X', '黃牌', '藍牌', '白牌'];
+
+    /* 排得進格子的狀態。後端 getRosterAttendeesForDate 的 PLACEABLE 是同一份，
+       兩邊要一起改 —— 對不起來的話，名字會在下拉裡出現兩次（一次是正常選項、
+       一次是「連請假／X 的人也列出來」補上的）。 */
+    var ROSTER_POOL_STATUSES = ['出勤', '白牌'];
 
     /* 出勤狀態 → 權限表的 key。後端有一份一模一樣的（ATT_STATUS_PERM），
        權限表裡也要有這六個 key，三邊要一起改。 */
@@ -4588,7 +4621,8 @@
       '臨時請假': 'att_st_temp',
       'X': 'att_st_x',
       '藍牌': 'att_st_blue',
-      '黃牌': 'att_st_yellow'
+      '黃牌': 'att_st_yellow',
+      '白牌': 'att_st_white'
     };
 
     // 「全員調整」的下拉不放這兩種（跟權限無關，見上面）
@@ -5552,9 +5586,11 @@
         // 當天狀態表：給註記文字、可排人數、以及「連請假／X 的人也列出來」共用
         rosterDateStatus = {};
         all.forEach(function (r) { rosterDateStatus[r.name] = r.status; });
+        /* 排不上的人。白牌不算 —— 他本來就在候補池裡（後端會送），
+           列進來的話「連請假／X 的人也列出來」會讓他在下拉出現兩次。 */
         currentRosterExcluded = (rosterAllMembers || []).filter(function (m) {
           var st = rosterDateStatus[m.name];
-          return st && st !== '出勤';
+          return st && ROSTER_POOL_STATUSES.indexOf(st) < 0;
         });
         updateRosterPoolHint_();
         // 勾選狀態下，下拉選單的內容跟這份名單有關，要重畫；沒勾就不用白做工。
@@ -5568,6 +5604,13 @@
         };
         var leave = function (st) { return st === '請假' || st === 'X'; };
         var temp = function (st) { return st === '臨時請假'; };
+        // 白牌不分身分組，整場一起列
+        var pickAll = function (statusOk) {
+          return all
+            .filter(function (r) { return statusOk(r.status); })
+            .map(function (r) { return { name: labelOf(r.name), job: r.job }; })
+            .sort(compareByJob_);
+        };
 
         renderRosterSubstituteList('roster-leave-list', 'roster-leave-count',
           pick('幫眾', leave), '目前沒有人請假');
@@ -5581,6 +5624,8 @@
           pick('幫眾&俱樂部', leave), '沒有人請假');
         renderRosterSubstituteList('roster-both-temp-leave-list', 'roster-both-temp-leave-count',
           pick('幫眾&俱樂部', temp), '沒有人臨時請假');
+        renderRosterSubstituteList('roster-white-list', 'roster-white-count',
+          pickAll(function (st) { return st === '白牌'; }), '這一場沒有人掛白牌');
       }
 
       // 先確定名單快取在手上（只有第一次會多一次請求），不然查不到身分，
@@ -8505,7 +8550,7 @@
 
     function updateAttendanceSummary() {
       var rows = Array.prototype.slice.call(document.querySelectorAll('#attendance-view .attendance-row'));
-      var counts = { '出勤': 0, '請假': 0, '臨時請假': 0, 'X': 0, '黃牌': 0, '藍牌': 0 };
+      var counts = { '出勤': 0, '請假': 0, '臨時請假': 0, 'X': 0, '黃牌': 0, '藍牌': 0, '白牌': 0 };
 
       rows.forEach(function (row) {
         var status = row.querySelector('.attendance-status').value;
@@ -8514,6 +8559,7 @@
         // 都會跑，掛在這裡就不用在每個改狀態的地方各補一次。
         row.classList.toggle('attendance-row-yellow', status === '黃牌');
         row.classList.toggle('attendance-row-blue', status === '藍牌');
+        row.classList.toggle('attendance-row-white', status === '白牌');
       });
 
       document.getElementById('stat-total').textContent = rows.length;
@@ -8524,6 +8570,7 @@
       document.getElementById('stat-absent').textContent = counts['X'];
       document.getElementById('stat-yellow').textContent = counts['黃牌'];
       document.getElementById('stat-blue').textContent = counts['藍牌'];
+      document.getElementById('stat-white').textContent = counts['白牌'];
     }
 
     // 右側額外三個獨立窗格用的：算出某一區塊（主要／外援／試訓）裡，當天標記
@@ -8739,8 +8786,8 @@
       var marks = (m && m.marks) || '';
       var vids = (m && m.vids) || '';
       var cmds = (m && m.cmds) || '';
-      var c = { present: 0, unreg: 0, leave: 0, temp: 0, yellow: 0, blue: 0, x: 0, other: 0,
-                score: 0, video: 0, cmd: 0, total: 0 };
+      var c = { present: 0, unreg: 0, leave: 0, temp: 0, yellow: 0, blue: 0, x: 0, white: 0,
+                other: 0, score: 0, video: 0, cmd: 0, total: 0 };
       /* 影片分跟指揮分用 vidx（含「不計入」場次），出勤相關的用 idx（不含）。
          「不計入」的場次不算出勤，但影片照交、指揮照當，那兩件事還是有做。 */
       (vidx || idx).forEach(function (i) {
@@ -8756,18 +8803,20 @@
         else if (ch === 'Y') c.yellow++;
         else if (ch === 'B') c.blue++;
         else if (ch === 'X') c.x++;
+        else if (ch === 'W') c.white++;
         else c.other++;
       });
+      // X 跟白牌都不進分母：X 是「還沒入幫」，白牌是「這一場不計分」
       c.due = c.present + c.leave + c.temp + c.yellow + c.blue;
       c.rate = c.due ? c.present / c.due : null;
-      // 出勤分：出勤 +1、黃牌 -1，請假／臨時請假／X／藍牌都是 0
+      // 出勤分：出勤 +1、黃牌 -1，請假／臨時請假／X／藍牌／白牌都是 0
       c.score = c.present - c.yellow;
       c.total = c.score + c.video + c.cmd;
       return c;
     }
 
     function statsAddCounts_(into, from) {
-      ['present', 'unreg', 'leave', 'temp', 'yellow', 'blue', 'x', 'other', 'due',
+      ['present', 'unreg', 'leave', 'temp', 'yellow', 'blue', 'x', 'white', 'other', 'due',
        'score', 'video', 'cmd', 'total'].forEach(function (k) {
         into[k] += from[k];
       });
@@ -8932,7 +8981,8 @@
         '<div class="st-card"><div class="st-card-label">請假／臨時／黃牌／藍牌</div>' +
           '<div class="st-card-value">' + total.leave + '-' + total.temp + '-' +
             total.yellow + '-' + total.blue + '</div>' +
-          '<div class="st-card-note">另有 ' + total.x + ' 人次是 X（不計入分母）</div></div>' +
+          '<div class="st-card-note">另有 ' + total.x + ' 人次是 X、' +
+            total.white + ' 人次是白牌（兩種都不計入分母）</div></div>' +
       '</div>';
     }
 
@@ -9060,7 +9110,7 @@
       var cols = [
         ['name', '姓名'], ['job', '職業'], ['squad', '身分'], ['present', '出勤'],
         ['unreg', '其中未登記'], ['leave', '請假'], ['temp', '臨時請假'],
-        ['yellow', '黃牌'], ['blue', '藍牌'], ['x', 'X'],
+        ['yellow', '黃牌'], ['blue', '藍牌'], ['x', 'X'], ['white', '白牌'],
         ['due', '應出席'], ['rate', '出勤率'], ['score', '出勤分'], ['video', '影片分'],
         ['cmd', '指揮分'], ['total', '總分']
       ];
@@ -9083,7 +9133,7 @@
           statsNum_(c.present) +
           statsNum_(c.unreg, 'st-unreg') +
           statsNum_(c.leave) + statsNum_(c.temp) + statsNum_(c.yellow) +
-          statsNum_(c.blue) + statsNum_(c.x) +
+          statsNum_(c.blue) + statsNum_(c.x) + statsNum_(c.white) +
           statsNum_(c.due) +
           '<span class="' + statsRateClass_(c.rate) + '">' + statsPct_(c.rate) + '</span>' +
           statsScore_(c.score) +
@@ -9150,7 +9200,7 @@
         '<div class="st-bar-note" style="margin:-2px 0 6px">出勤 ' + c.present +
           '（未登記 ' + c.unreg + '）・請假 ' + c.leave + '・臨時 ' + c.temp +
           '・黃牌 ' + c.yellow + '・藍牌 ' + c.blue +
-          '・X ' + c.x + '，應出席 ' + c.due +
+          '・X ' + c.x + '・白牌 ' + c.white + '，應出席 ' + c.due +
           '｜影片準時 ' + vcount + ' 人' +
           (L.videoCutoff ? '（' + escapeBattleHtml(L.videoCutoff) + ' 截止）' : '') +
           '</div>';
@@ -9225,15 +9275,15 @@
 
         /* 第一張：名單。欄位順序跟畫面上那張表一模一樣。 */
         var head = ['姓名', '職業', '身分', '出勤', '其中未登記', '請假', '臨時請假',
-                    '黃牌', '藍牌', 'X', '應出席', '出勤率', '出勤分', '影片分', '指揮分', '總分'];
+                    '黃牌', '藍牌', 'X', '白牌', '應出席', '出勤率', '出勤分', '影片分', '指揮分', '總分'];
         var aoa = [head], ops = [];
         head.forEach(function (_, c) { ops.push({ r: 0, c: c, s: statsXlsxHeadStyle_() }); });
 
         rows.forEach(function (r) {
           var c = r.c;
-          ops.push({ r: aoa.length, c: 11, z: '0.0%' });
+          ops.push({ r: aoa.length, c: 12, z: '0.0%' });   // 多了白牌，出勤率那一欄往右挪一格
           aoa.push([r.m.name, r.m.job || '', r.squad || '',
-                    c.present, c.unreg, c.leave, c.temp, c.yellow, c.blue, c.x, c.due,
+                    c.present, c.unreg, c.leave, c.temp, c.yellow, c.blue, c.x, c.white, c.due,
                     c.rate === null ? '' : c.rate,
                     c.score, c.video, c.cmd, c.total]);
         });
@@ -9256,7 +9306,7 @@
         /* 第二張：所選比賽的概況。畫面上是一條一條的長條圖，
            這裡攤平成一場一列，數字照樣可以自己再算。 */
         var ehead = ['場次', '類型', '出勤', '其中未登記', '請假', '臨時請假', '黃牌', '藍牌',
-                     'X', '應出席', '出勤率', '影片準時人數', '影片截止', '備註'];
+                     'X', '白牌', '應出席', '出勤率', '影片準時人數', '影片截止', '備註'];
         var eaoa = [ehead], eops = [];
         ehead.forEach(function (_, c) { eops.push({ r: 0, c: c, s: statsXlsxHeadStyle_() }); });
         // 「哪些人列入計算」用目前的篩選，但不帶場次進去算，跟畫面上那段一致
@@ -9268,17 +9318,17 @@
           var vcount = 0;
           base.forEach(function (r) { if ((r.m.vids || '').charAt(i) === '1') vcount++; });
           var noAtt = statsNoAttendance_(L);
-          if (!noAtt) eops.push({ r: eaoa.length, c: 10, z: '0.0%' });
+          if (!noAtt) eops.push({ r: eaoa.length, c: 11, z: '0.0%' });   // 多了白牌，往右挪一格
           eaoa.push([L.label, L.type || '未分類',
             noAtt ? '' : c.present, noAtt ? '' : c.unreg, noAtt ? '' : c.leave,
             noAtt ? '' : c.temp, noAtt ? '' : c.yellow, noAtt ? '' : c.blue,
-            noAtt ? '' : c.x, noAtt ? '' : c.due,
+            noAtt ? '' : c.x, noAtt ? '' : c.white, noAtt ? '' : c.due,
             noAtt ? '' : (c.rate === null ? '' : c.rate),
             vcount, L.videoCutoff || '',
             noAtt ? '不計入：這一場不算出勤，只算影片分' : '']);
         });
         XLSX.utils.book_append_sheet(wb, statsSheet_(eaoa,
-          [24, 12, 6, 10, 6, 9, 6, 6, 6, 8, 9, 12, 12, 30], eops), '所選比賽');
+          [24, 12, 6, 10, 6, 9, 6, 6, 6, 6, 8, 9, 12, 12, 30], eops), '所選比賽');
 
         /* 第三張：上面那幾張卡片的數字，外加各項分數的合計。 */
         var total = statsCount_(null, []);
@@ -9298,6 +9348,7 @@
           ['黃牌', total.yellow],
           ['藍牌', total.blue],
           ['X（不計入分母）', total.x],
+          ['白牌（不計入分母）', total.white],
           ['應出席人次', total.due],
           ['出勤分合計', total.score],
           ['影片分合計', total.video],

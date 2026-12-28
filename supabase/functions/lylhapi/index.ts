@@ -567,6 +567,8 @@ async function getCommandersByDate(date: string, session: string) {
    也算一分」。 */
 const STATS_MARK: Record<string, string> = {
   "出勤": "O", "請假": "L", "臨時請假": "T", "黃牌": "Y", "藍牌": "B", "X": "X",
+  // 白牌 ＝ 這一場不計出勤分。跟 X 同一邊：分子分母都不進（分母在前端算）
+  "白牌": "W",
 };
 
 async function getAttendanceStats() {
@@ -928,6 +930,7 @@ const ATT_STATUS_PERM: Record<string, string> = {
   "X": "att_st_x",
   "藍牌": "att_st_blue",
   "黃牌": "att_st_yellow",
+  "白牌": "att_st_white",
 };
 
 /* 存這一種出勤類別要收哪幾種通行證。null ＝ 不用（有開放給幫眾或俱樂部）。
@@ -938,7 +941,8 @@ async function allowedLevelsForStatus(status: string): Promise<string[] | null> 
   if (!key) return ["admin"];                  // 認不出來的狀態 → 從嚴
   const rows = await loadPerms();
   const r = rows ? rows.find((x) => x.perm_key === key) : null;
-  if (!r) return (status === "出勤" || status === "請假") ? null : ["admin", "export"];
+  if (!r) return (status === "出勤" || status === "請假" || status === "白牌")
+    ? null : ["admin", "export"];
   if (r.member || r.club) return null;
   const out = ["admin"];
   if (r.clerk) out.push("export");
@@ -1200,7 +1204,12 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     const statusByName: Record<string, string> = {};
     records.forEach((r) => { statusByName[r.name] = r.status; });
     const cands = await getAttendanceCandidates();
-    return cands.filter((c) => (statusByName[c.name] || "出勤") === "出勤")
+    /* 排得進格子的狀態。請假、X、黃牌、藍牌都收不進來 —— 那幾種是
+       「那天他不在」或「事後才知道的事」。白牌不一樣：人照樣來打，
+       只是這一場的成績不計，所以要放過去。前端的 ROSTER_POOL_STATUSES
+       是同一份，兩邊要一起改。 */
+    const PLACEABLE = ["出勤", "白牌"];
+    return cands.filter((c) => PLACEABLE.indexOf(statusByName[c.name] || "出勤") >= 0)
       .map((c) => ({ name: c.name, job: c.job, job2: c.job2 ?? "", category: c.category, squad: c.squad ?? "" }));
   },
   // 讀舊值與寫新值走同一個資料庫函式（0007 migration），中間不會被插隊。
@@ -2198,7 +2207,7 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     const labels = Object.keys(labelSet).sort();
     // 六種狀態各給一欄合計。順序跟畫面上的統計框一致
     // （黃牌是 0023 加的，藍牌是 0026）。
-    const STATUSES = ["出勤", "請假", "臨時請假", "X", "黃牌", "藍牌"];
+    const STATUSES = ["出勤", "請假", "臨時請假", "X", "黃牌", "藍牌", "白牌"];
     const header = ["姓名", "職業", "身分組", ...labels, ...STATUSES.map((st) => st + "數")];
     const lines: string[][] = [header];
 

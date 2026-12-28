@@ -71,6 +71,18 @@
     groups: {},
     slots: {},
     cmds: {},
+    // 出勤紀錄。沒列到的人＝沒有紀錄＝視同出勤
+    attendance: {
+      '1205幫戰': [
+        { name: '瑾雪',   job: '血河', status: '白牌' },
+        { name: '佟葭月', job: '龍吟', status: '白牌' },
+        { name: '龜苓膏', job: '九靈', status: '白牌' },
+        { name: '師清漪', job: '血河', status: '請假' },
+        { name: '神木',   job: '神相', status: '臨時請假' },
+        { name: '混水',   job: '素問', status: 'X' },
+        { name: '繽紛樂', job: '碎夢', status: '藍牌' }
+      ]
+    },
     announcement: '',
     monthTabs: [11, 12],
     deadlines: {}
@@ -161,7 +173,15 @@
         return { name: m.name, job: m.job, job2: m.job2, category: 'member', squad: m.squad };
       });
     },
-    getRosterAttendeesForDate: function () { return H.getAttendanceCandidates(); },
+    /* 排得進格子的狀態。白牌要放過去 —— 白牌是「這一場不計分」，
+       不是「不能打」。後端的 PLACEABLE 是同一份。 */
+    getRosterAttendeesForDate: function (d) {
+      var PLACEABLE = ['出勤', '白牌'], st = {};
+      (DB.attendance[d] || []).forEach(function (r) { st[r.name] = r.status; });
+      return H.getAttendanceCandidates().filter(function (c) {
+        return PLACEABLE.indexOf(st[c.name] || '出勤') >= 0;
+      });
+    },
     getMemberList: function () { return DB.members.slice(); },
     getGuestList: function () { return []; },
     getTrialList: function () { return []; },
@@ -172,7 +192,7 @@
     getAnnouncement: function () { return { text: DB.announcement }; },
     getMonthTabs: function () { return DB.monthTabs.slice(); },
     getAttendanceDeadline: function (d) { return DB.deadlines[d] || ''; },
-    getAttendanceByDate: function () { return []; },
+    getAttendanceByDate: function (d) { return (DB.attendance[d] || []).slice(); },
     getActivityLog: function () { return []; },
     getRosterActivityLog: function () { return []; },
 
