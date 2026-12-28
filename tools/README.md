@@ -11,7 +11,7 @@
 | `prejoincheck.js` | 存名單時「自動補 X」那道保險絲還在嗎。見下。 |
 | `rostercheck.js` | 排表工具的回歸測試（88 條）：團／隊／搬家／存檔／後端對帳／純函式。 |
 | `whitecheck.js` | 白牌（第七種出勤狀態）。出勤率完全不算、排表照樣收他、欄位有沒有錯位。 |
-| `deploy.ps1` | 部署後端。`--no-verify-jwt` 不能拿掉，拿掉整個 API 會回 401。 |
+| `deploy.ps1` | 部署後端。**這台機器的執行原則擋 .ps1**，要用 `powershell -ExecutionPolicy Bypass -File tools\deploy.ps1`，或直接下面那一行。 |
 
 ## 為什麼有 prejoincheck.js
 
@@ -51,6 +51,19 @@ node tools/serve.js --stub      # → http://localhost:5173
 假後端開場有兩場資料：`1205幫戰` 排過（三團、三隊、九個人、含指揮二），
 `1212幫戰` 完全沒排過（團要退回三個預設）。`1205幫戰` 另外掛了三個白牌、
 請假／臨時請假／X／藍牌各一個，用來看左欄那幾格。重新整理就回到初始狀態。
+
+## 部署後端
+
+```
+npx supabase functions deploy lylhapi --remote=ggjdradkqlsncilqkovd --no-verify-jwt
+```
+
+`--no-verify-jwt` 不能拿掉。這個網站沒有用 Supabase 的登入系統，權限是靠
+自己發的通行證擋的 —— 少了這個參數，整個 API 會全部回 401，網站等於掛掉。
+
+**後端要先部署，再 git push。** 反過來的話線上會變成「新前端＋舊後端」，
+新功能會以各種看不出原因的方式怪怪的（12/28 加白牌那次就是這樣：白牌的人
+會從排表的姓名下拉整個消失）。
 
 ## 還沒補回來的
 
