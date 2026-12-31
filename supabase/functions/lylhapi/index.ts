@@ -474,6 +474,30 @@ const ROSTER_GROUPS_DEFAULT = [
   { name: "防守團", ord: 3, commanders: 2 },
 ];
 
+/* 一團最多幾個指揮欄。跟 0043 的 check (commanders between 1 and 4) 同一個數字，
+   前端的 ROSTER_MAX_COMMANDERS 也是，三邊要一致。 */
+const ROSTER_MAX_COMMANDERS = 4;
+
+/* 第 n 個指揮欄在 roster_commanders 裡的 grp。
+   唯一鍵是 (date_label, session, grp)，所以每一欄要有自己的 grp：
+     第 1 欄   團名           ← 舊資料都是這樣存的，不能動
+     第 2 欄   團名指揮二
+     第 3 欄   團名指揮三
+     第 4 欄   團名指揮四
+   前端的 COMMANDER_SUFFIXES 是同一份，兩邊要一致。 */
+const COMMANDER_SUFFIXES = ["", "指揮二", "指揮三", "指揮四"];
+
+function commanderGrpsOf_(name: string, n: number): string[] {
+  const cnt = clampCommanders_(n);
+  return COMMANDER_SUFFIXES.slice(0, cnt).map((s) => `${name}${s}`);
+}
+
+function clampCommanders_(n: any): number {
+  const v = Math.round(Number(n) || 1);
+  if (!(v >= 1)) return 1;
+  return v > ROSTER_MAX_COMMANDERS ? ROSTER_MAX_COMMANDERS : v;
+}
+
 async function getGroupsByDate(date: string, session: string) {
   const { data } = await db.from("roster_groups").select("name,grp_ord,commanders")
     .eq("date_label", date).eq("session", String(session))
@@ -482,7 +506,7 @@ async function getGroupsByDate(date: string, session: string) {
   return data.map((r, i) => ({
     name: String(r.name),
     ord: Number(r.grp_ord) || (i + 1),
-    commanders: Number(r.commanders) === 2 ? 2 : 1,
+    commanders: clampCommanders_(r.commanders),
   }));
 }
 
@@ -1925,7 +1949,7 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
       const gRows = groups.map((g: any, i: number) => ({
         date_label: date, session, name: String(g.name ?? "").trim(),
         grp_ord: Math.round(Number(g.ord) || (i + 1)),
-        commanders: Number(g.commanders) === 2 ? 2 : 1,
+        commanders: clampCommanders_(g.commanders),
         updated_at: now,
       })).filter((g: any) => g.name);
       if (gRows.length > 0) {
@@ -2105,8 +2129,10 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
   /* 改團名。
 
      要動三張表：roster_groups（團自己那一列）、roster_slots.grp（所有格子）、
-     roster_commanders.grp（指揮）。指揮有兩筆要搬：第一個的 grp 就是團名，
-     第二個是「團名＋指揮二」，漏掉後者的話防守團改個名字指揮二就不見了。 */
+     roster_commanders.grp（指揮）。指揮最多有四筆要搬：第一個的 grp 就是團名，
+     其餘是「團名＋指揮二／指揮三／指揮四」，漏掉的話改個團名那幾欄就不見了。
+     這裡不看 roster_groups.commanders 是幾，四個後綴一律搬 —— 萬一有人先把
+     指揮欄收掉、列卻還在，照搬還是對的，反正搬不到的那幾筆是 0 列。 */
   renameRosterGroup: async (payload: any) => {
     const date = String(payload?.date ?? "").trim();
     const session = String(payload?.session || "1");
@@ -2115,7 +2141,8 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     if (!date || !from || !to) return { success: false, message: "缺少必要欄位" };
     if (from === to) return { success: true, moved: 0 };
     if (to.length > 20) return { success: false, message: "團名最多 20 個字" };
-    if (to.endsWith("指揮二")) return { success: false, message: "團名不能以「指揮二」結尾" };
+    const badSuffix = COMMANDER_SUFFIXES.filter((s) => s && to.endsWith(s))[0];
+    if (badSuffix) return { success: false, message: `團名不能以「${badSuffix}」結尾` };
 
     await ensureRosterGroups(date, session);
 
@@ -2129,10 +2156,10 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
 
     const { data: moved } = await db.from("roster_slots").update({ grp: to })
       .eq("date_label", date).eq("session", session).eq("grp", from).select("id");
-    await db.from("roster_commanders").update({ grp: to })
-      .eq("date_label", date).eq("session", session).eq("grp", from);
-    await db.from("roster_commanders").update({ grp: `${to}指揮二` })
-      .eq("date_label", date).eq("session", session).eq("grp", `${from}指揮二`);
+    for (const suffix of COMMANDER_SUFFIXES) {
+      await db.from("roster_commanders").update({ grp: `${to}${suffix}` })
+        .eq("date_label", date).eq("session", session).eq("grp", `${from}${suffix}`);
+    }
 
     const who = payload.actorRoleName || payload.actorEmail || "有人";
     const where = `「${date}」（${session === "2" ? "第二場" : "第一場"}）`;
@@ -2141,7 +2168,7 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     return { success: true, moved: (moved ?? []).length };
   },
 
-  /* 刪一整團：它底下所有的隊、所有的格子、兩個指揮欄一起走。
+  /* 刪一整團：它底下所有的隊、所有的格子、四個指揮欄一起走。
      跟刪隊一樣不碰 saveRoster 的「只寫不刪」。 */
   deleteRosterGroup: async (payload: any) => {
     const date = String(payload?.date ?? "").trim();
@@ -2167,7 +2194,7 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
       .eq("date_label", date).eq("session", session).eq("grp", group);
     await db.from("roster_commanders").delete()
       .eq("date_label", date).eq("session", session)
-      .in("grp", [group, `${group}指揮二`]);
+      .in("grp", COMMANDER_SUFFIXES.map((s) => `${group}${s}`));
 
     const who = payload.actorRoleName || payload.actorEmail || "有人";
     const where = `「${date}」（${session === "2" ? "第二場" : "第一場"}）`;
@@ -2177,6 +2204,49 @@ const handlers: Record<string, (...a: any[]) => Promise<any> | any> = {
     await appendRosterLog(payload.actorEmail, payload.actorRoleName,
       `${who} 刪掉了${where}的「${group}」整團${whom}`);
     return { success: true, teams: teams.length, people };
+  },
+
+  /* 收掉一團最後面那個指揮欄（畫面上的「✕」）。
+
+     為什麼要獨立一支、不能等存檔：saveRoster 對指揮是 upsert，只寫不刪。
+     指揮欄少一欄只會讓前端下次不再送那個 grp，資料庫那一列會原封不動留著 ——
+     名字還在，那個人那天照樣拿得到指揮分，而且畫面上完全看不出來。
+     所以按下去就真的刪掉那一列，跟刪隊、刪團同一個做法。
+
+     只收最後一欄，所以新的欄數就是 index - 1。前端只在最後一欄放 ✕，
+     這裡再擋一次：index 要在 2..ROSTER_MAX_COMMANDERS 之間（第一欄的 grp
+     就是團名本身，刪掉等於把這團的主指揮弄不見，不開放）。 */
+  deleteRosterCommander: async (payload: any) => {
+    const date = String(payload?.date ?? "").trim();
+    const session = String(payload?.session || "1");
+    const group = String(payload?.group ?? "").trim();
+    const index = Math.round(Number(payload?.index) || 0);
+    if (!date || !group) return { success: false, message: "缺少必要欄位" };
+    if (index < 2 || index > ROSTER_MAX_COMMANDERS) {
+      return { success: false, message: "第一個指揮欄不能收掉" };
+    }
+
+    await ensureRosterGroups(date, session);
+
+    const grp = `${group}${COMMANDER_SUFFIXES[index - 1]}`;
+    const { data: had } = await db.from("roster_commanders").select("name")
+      .eq("date_label", date).eq("session", session).eq("grp", grp).limit(1);
+    const who2 = String((had ?? [])[0]?.name ?? "").trim();
+
+    const { error } = await db.from("roster_commanders").delete()
+      .eq("date_label", date).eq("session", session).eq("grp", grp);
+    if (error) return { success: false, message: error.message };
+
+    await db.from("roster_groups")
+      .update({ commanders: index - 1, updated_at: new Date().toISOString() })
+      .eq("date_label", date).eq("session", session).eq("name", group);
+
+    const who = payload.actorRoleName || payload.actorEmail || "有人";
+    const where = `「${date}」（${session === "2" ? "第二場" : "第一場"}）`;
+    await appendRosterLog(payload.actorEmail, payload.actorRoleName,
+      `${who} 收掉了${where}「${group}」的第 ${index} 個指揮欄` +
+      (who2 ? `，原本掛著 ${who2}` : "（本來就是空的）"));
+    return { success: true, had: who2 };
   },
 
   getAttendanceMonthOptions: async () => {

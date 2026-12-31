@@ -9,7 +9,7 @@
  *   · roster_slots 連空白格都寫一列 —— 「這一團有這一隊」這件事就記在那幾列上
  *   · roster_groups 沒有列就退回三個預設團（歷史場次都是這樣）
  *   · saveRoster 只 upsert、不刪，除非帶 replaceTeams
- *   · 第二個指揮存成「團名指揮二」，改團名／刪團要連它一起處理
+ *   · 第二欄以後的指揮存成「團名指揮二／三／四」，改團名／刪團要連它們一起處理
  *   · 搬隊撞名就自動換成下一個空編號
  *
  * 重新整理就回到初始資料。window.__STUB 可以從主控台或測試裡直接看內容。
@@ -43,6 +43,14 @@
   ].map(function (p) { return { name: p[0], job: p[1], job2: '', squad: '幫眾' }; });
 
   function K(d, s) { return d + '|' + (s || '1'); }
+
+  // 跟後端的 COMMANDER_SUFFIXES 同一份
+  var SUFFIXES = ['', '指揮二', '指揮三', '指揮四'];
+  function clampCmd(n) {
+    var v = Math.round(Number(n) || 1);
+    if (!(v >= 1)) return 1;
+    return v > SUFFIXES.length ? SUFFIXES.length : v;
+  }
 
   var GROUPS_DEFAULT = [
     { name: '團一進攻', ord: 1, commanders: 1 },
@@ -116,7 +124,7 @@
     return g.map(function (r, i) {
       return {
         name: String(r.name), ord: Number(r.ord) || (i + 1),
-        commanders: Number(r.commanders) === 2 ? 2 : 1
+        commanders: clampCmd(r.commanders)
       };
     });
   }
@@ -224,7 +232,7 @@
           var cur = gList.filter(function (x) { return x.name === nm; })[0];
           if (!cur) { cur = { name: nm }; gList.push(cur); }
           cur.ord = Math.round(Number(g.ord) || (i + 1));
-          cur.commanders = Number(g.commanders) === 2 ? 2 : 1;
+          cur.commanders = clampCmd(g.commanders);
         });
         if (p.replaceTeams) {
           var keepG = {};
@@ -326,15 +334,17 @@
       var d = p.date, s = String(p.session || '1'), k = K(d, s);
       var from = p.from, to = String(p.to || '').trim();
       if (!to) return { success: false, message: '團名不能空白' };
-      if (/指揮二$/.test(to)) return { success: false, message: '團名不能用「指揮二」結尾' };
+      var bad = SUFFIXES.filter(function (x) { return x && to.slice(-x.length) === x; })[0];
+      if (bad) return { success: false, message: '團名不能用「' + bad + '」結尾' };
       if (getGroups(d, s).some(function (g) { return g.name === to; })) {
         return { success: false, message: '這一場已經有一團叫「' + to + '」了' };
       }
       (DB.groups[k] || []).forEach(function (g) { if (g.name === from) g.name = to; });
       (DB.slots[k] || []).forEach(function (r) { if (r.grp === from) r.grp = to; });
       (DB.cmds[k] || []).forEach(function (c) {
-        if (c.grp === from) c.grp = to;
-        else if (c.grp === from + '指揮二') c.grp = to + '指揮二';
+        for (var i = 0; i < SUFFIXES.length; i++) {
+          if (c.grp === from + SUFFIXES[i]) { c.grp = to + SUFFIXES[i]; return; }
+        }
       });
       return { success: true };
     },
@@ -349,9 +359,23 @@
       });
       DB.slots[k] = (DB.slots[k] || []).filter(function (r) { return r.grp !== g; });
       DB.cmds[k] = (DB.cmds[k] || []).filter(function (c) {
-        return c.grp !== g && c.grp !== g + '指揮二';
+        return SUFFIXES.every(function (x) { return c.grp !== g + x; });
       });
       return { success: true };
+    },
+
+    // 收掉最後一個指揮欄：真的把那一列刪掉，並把欄數調成 index - 1
+    deleteRosterCommander: function (p) {
+      var d = p.date, s = String(p.session || '1'), k = K(d, s);
+      var g = p.group, idx = Math.round(Number(p.index) || 0);
+      if (idx < 2 || idx > SUFFIXES.length) {
+        return { success: false, message: '第一個指揮欄不能收掉' };
+      }
+      var grp = g + SUFFIXES[idx - 1];
+      var had = (DB.cmds[k] || []).filter(function (c) { return c.grp === grp; })[0];
+      DB.cmds[k] = (DB.cmds[k] || []).filter(function (c) { return c.grp !== grp; });
+      (DB.groups[k] || []).forEach(function (x) { if (x.name === g) x.commanders = idx - 1; });
+      return { success: true, had: (had && had.name) || '' };
     }
   };
 

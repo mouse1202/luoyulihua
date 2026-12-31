@@ -82,8 +82,8 @@ ui('function createAddGroupButton_', '＋加一團的按鈕');
 
 // 指揮綁在團上，不是綁在隊上。第二個指揮存成「團名指揮二」
 ui("'指揮二'", '第二個指揮用「團名指揮二」這個鍵');
-be('`${from}指揮二`', '後端改團名時指揮二跟著改');
-be('.in("grp", [group, `${group}指揮二`])', '後端刪團時兩個指揮一起刪');
+be('`${to}${suffix}`', '後端改團名時每一個指揮欄都跟著改');
+be('.in("grp", COMMANDER_SUFFIXES.map((s) => `${group}${s}`))', '後端刪團時所有指揮欄一起刪');
 
 // 團退回預設：歷史場次一列 roster_groups 都沒有，不能因此變成沒有團
 be('ROSTER_GROUPS_DEFAULT', '後端也有同一份預設');
@@ -136,8 +136,10 @@ ui('groups: groups,', '存檔會把團一起送上去');
 ui('rosterBaseline.groupsKey', '團結構變了也要存，哪怕一格都沒動');
 ui("if (!rows.length && !commanders.length && !groupsChanged) return;",
   '什麼都沒改就不要打後端');
-cnt('flushPendingRosterSave(date, session);', 5, '離開前先把待存的存完');
-cnt("setAttribute('data-perm', 'roster_save');", 5, '會改資料的按鈕都掛了權限');
+// 改隊名、刪隊、整隊搬家、改團名、刪團、收指揮欄
+cnt('flushPendingRosterSave(date, session);', 6, '離開前先把待存的存完');
+// 刪隊、加隊、刪團、加團、⇄、指揮＋、指揮✕
+cnt("setAttribute('data-perm', 'roster_save');", 7, '會改資料的按鈕都掛了權限');
 
 // 複製其他天的設定要連團一起複製，不然團名對不上、整份排表會空掉
 ui('.getRosterGroups(srcDate, session)', '複製設定會一併取團');

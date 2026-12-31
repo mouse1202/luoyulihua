@@ -759,8 +759,9 @@
       border-bottom: 1px solid rgba(212, 168, 40, 0.35);
     }
 
-    /* 一團可能有不只一個指揮（防守團有兩個），所以整組包起來一起靠右，
-       margin-left:auto 掛在這個盒子上，不是掛在每個標籤上。 */
+    /* 一團可能有不只一個指揮（最多四個），所以整組包起來一起靠右，
+       margin-left:auto 掛在這個盒子上，不是掛在每個標籤上。
+       最後面是「＋」（加一欄）跟「✕」（收掉最後一欄）。 */
     .roster-commander-box {
       margin-left: auto;
       display: flex;
@@ -768,6 +769,14 @@
       gap: 6px;
       flex-wrap: wrap;
       justify-content: flex-end;
+    }
+
+    /* 一欄 ＝ 標籤 + 輸入框。包成一組是為了換行時不會從中間斷開 */
+    .roster-commander-slot {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
 
     .roster-commander-label {
@@ -810,6 +819,40 @@
       left: auto;
       right: 0;
       min-width: 170px;
+    }
+
+    /* 指揮欄後面的「＋」跟「✕」。尺寸跟團名旁邊的 .roster-group-del 一樣，
+       同一行上的兩種小按鈕高度要對齊。 */
+    .roster-cmd-add,
+    .roster-cmd-del {
+      flex: none;
+      width: 22px;
+      height: 22px;
+      line-height: 1;
+      padding: 0;
+      cursor: pointer;
+      background: transparent;
+      border-radius: 5px;
+    }
+
+    .roster-cmd-add {
+      color: #d4af37;
+      border: 1px dashed #6B1023;
+    }
+
+    .roster-cmd-add:hover {
+      color: #f0d060;
+      border-color: #d4af37;
+    }
+
+    .roster-cmd-del {
+      color: #c8a45a;
+      border: 1px solid #6B1023;
+    }
+
+    .roster-cmd-del:hover {
+      color: #ef8f8f;
+      border-color: #ef8f8f;
     }
 
     .roster-team-row {
@@ -3314,7 +3357,7 @@
 <script>
 (function () {
   var API = 'https://ggjdradkqlsncilqkovd.supabase.co/functions/v1/lylhapi';
-  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getClubList','saveClubList','getCommanderList','saveCommanderList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceStats','setDateLabelType','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','getRosterActivityLog','saveRoster','renameRosterTeam','deleteRosterTeam','moveRosterTeam','renameRosterGroup','deleteRosterGroup','getRosterGroups','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog','saveBattle','listBattles','getBattle','deleteBattle','getBattleAggregate','updateBattle','getBattleHistory','getPlayerTrend','getUnmatchedNames','renamePlayer','getPlayerAliases','deletePlayerAlias','markPlayerLeft','unmarkPlayerLeft','getPlayerLeftPreview','nameInUse','submitRenameRequest','getMyRenameRequest','cancelRenameRequest','listRenameRequests','approveRenameRequest','rejectRenameRequest','getPermissions','savePermissions','saveLotteryDraw','getLotteryLog','getLotterySpent','resetLotterySpent'];
+  var FNS = ['getMemberList','saveMemberList','getGuestList','saveGuestList','getTrialList','saveTrialList','getClubList','saveClubList','getCommanderList','saveCommanderList','getAttendanceCandidates','checkAccessStatus','submitAccessRequest','addAccessMember','getAllAccessRequests','setAccessRequestStatus','setAccessRequestCategory','getAttendanceDeadline','saveAttendanceDeadlineTime','clearAttendanceDeadlineTime','setAttendanceTempUnlock','getAttendanceTempUnlockUntil','getAllDateLabels','getAttendanceStats','setDateLabelType','getAttendanceByDate','getRosterAttendeesForDate','saveAttendanceRecord','deleteAllRecordsForDate','renameDateLabel','getActivityLog','getRosterActivityLog','saveRoster','renameRosterTeam','deleteRosterTeam','moveRosterTeam','renameRosterGroup','deleteRosterGroup','deleteRosterCommander','getRosterGroups','getRosterByDate','getCommandersByDate','getRosterWithFallback','getAttendanceMonthOptions','exportAttendanceAll','exportRoster','getAnnouncement','saveAnnouncement','getMonthTabs','saveMonthTabs','addDateLabel','deleteAccessRequest','purgeRejected','saveVideoReport','getMyVideoStatus','deleteVideoUrl','getVideoRoster','getVideoActivityLog','saveBattle','listBattles','getBattle','deleteBattle','getBattleAggregate','updateBattle','getBattleHistory','getPlayerTrend','getUnmatchedNames','renamePlayer','getPlayerAliases','deletePlayerAlias','markPlayerLeft','unmarkPlayerLeft','getPlayerLeftPreview','nameInUse','submitRenameRequest','getMyRenameRequest','cancelRenameRequest','listRenameRequests','approveRenameRequest','rejectRenameRequest','getPermissions','savePermissions','saveLotteryDraw','getLotteryLog','getLotterySpent','resetLotterySpent'];
 
   // 排表匯出的職業底色。存的是不含 # 的六碼，argb() 會補上 FF。
   // 都是淺色系，配預設的黑字才看得清楚。
@@ -3381,8 +3424,10 @@
       function st(r,c,s){ styleOps.push({ r:r, c:c, s:s }); }
       groups.forEach(function (group) {
         var totalCols = Math.max(1, group.teams.length * 2);
-        // 一團可能有不只一個指揮（防守團有兩個，第二個存成「團名指揮二」）
-        var cmds = [ cmdMap[group.name], cmdMap[group.name + '指揮二'] ]
+        /* 一團可能有不只一個指揮，第二個以後存成「團名指揮二／三／四」。
+           COMMANDER_SUFFIXES 是下一個 <script> 區塊的全域變數 —— 那一塊在
+           這個檔案載入時就跑完了，這個函式是按下匯出才執行，讀得到。 */
+        var cmds = COMMANDER_SUFFIXES.map(function (s) { return cmdMap[group.name + s]; })
           .filter(function (v) { return v; });
         var bc = GROUP_BANNER[group.name] || DEF_BANNER;
         var br = aoa.length;
@@ -4314,9 +4359,10 @@
        一份一模一樣的。過去那 71 場都走預設，所以 0040 一列資料都不用搬。
 
        commanders：這一團有幾個指揮欄，沒寫就是 1。指揮是掛在「團」上的，
-       跟隊伍無關。第一個的 key 就是團名（舊資料都是這樣存的），第二個是
-       「團名＋指揮二」—— roster_commanders 的唯一鍵是 (date_label, session, grp)，
-       換個 grp 就是另一筆。改團名時這兩筆都要搬，見後端 renameRosterGroup。 */
+       跟隊伍無關。第一個的 key 就是團名（舊資料都是這樣存的），第二個以後是
+       「團名＋指揮二／指揮三／指揮四」—— roster_commanders 的唯一鍵是
+       (date_label, session, grp)，換個 grp 就是另一筆。改團名時這幾筆都要搬，
+       見後端 renameRosterGroup。欄數由團名旁邊的「＋／✕」調整，最多四欄。 */
     var ROSTER_GROUPS_DEFAULT = [
       { name: '團一進攻', commanders: 1 },
       { name: '團二進攻', commanders: 1 },
@@ -4345,12 +4391,28 @@
        陣列的順序就是畫面順序，也就是存進去的 team_ord（index + 1）。 */
     var rosterTeams = {};
 
-    // 一團的指揮欄位：[{ key, label }, …]
+    /* 一團最多幾個指揮欄。三個地方是同一個數字，要一起改：
+       這裡、後端的 ROSTER_MAX_COMMANDERS、0043 的 check (between 1 and 4)。 */
+    var ROSTER_MAX_COMMANDERS = 4;
+
+    /* 第 n 個指揮欄在 roster_commanders 裡的 grp 後綴。
+       第一欄沒有後綴（grp 就是團名本身），因為舊資料都是這樣存的。
+       後端有一份一模一樣的 COMMANDER_SUFFIXES，兩邊要一致。 */
+    var COMMANDER_SUFFIXES = ['', '指揮二', '指揮三', '指揮四'];
+    var COMMANDER_LABELS = ['指揮一：', '指揮二：', '指揮三：', '指揮四：'];
+
+    function clampCommanders_(n) {
+      var v = Math.round(Number(n) || 1);
+      if (!(v >= 1)) return 1;
+      return v > ROSTER_MAX_COMMANDERS ? ROSTER_MAX_COMMANDERS : v;
+    }
+
+    // 一團的指揮欄位：[{ key, label }, …]。只有一欄的時候標籤就叫「指揮：」
     function rosterCommanderSlots_(group) {
-      var n = group.commanders || 1;
-      var out = [{ key: group.name, label: n > 1 ? '指揮一：' : '指揮：' }];
-      if (n > 1) out.push({ key: group.name + '指揮二', label: '指揮二：' });
-      return out;
+      var n = clampCommanders_(group.commanders);
+      return COMMANDER_SUFFIXES.slice(0, n).map(function (s, i) {
+        return { key: group.name + s, label: n > 1 ? COMMANDER_LABELS[i] : '指揮：' };
+      });
     }
     var TEAM_ROW_GAP = 12; // px, 對應 .roster-team-row 的 gap
     var TEAM_SIZE = 6;
@@ -5983,14 +6045,11 @@
 
       var cmdBox = document.createElement('div');
       cmdBox.className = 'roster-commander-box';
-      rosterCommanderSlots_(group).forEach(function (c) {
-        var combo = createCommanderCombo(c.key, c.label);
-        cmdBox.appendChild(combo.label);
-        cmdBox.appendChild(combo.box);
-      });
       groupTitle.appendChild(cmdBox);
 
       groupDiv.appendChild(groupTitle);
+      // 要等 cmdBox 掛進 groupDiv 之後才能填，它是照 groupDiv 的 dataset 畫的
+      fillCommanderBox_(groupDiv);
 
       /* 隊伍是每一場自己的，所以這裡只建一個空的容器，
          實際有哪幾隊由 rebuildRosterTeams_ 在載入那一場的時候填。 */
@@ -6001,6 +6060,151 @@
       groupDiv.appendChild(teamRow);
 
       return groupDiv;
+    }
+
+    /* ── 指揮欄：加、收 ──────────────────────────────
+
+       指揮欄數是「團」自己的資料（roster_groups.commanders），不是設定，
+       所以加一欄跟加一團同一套：改畫面＋排自動存檔，下次存檔時落地。
+       收一欄不行照抄 —— saveRoster 對指揮是 upsert，只寫不刪。少送一個 grp
+       只會讓那一列原封不動留在資料庫，名字還在、指揮分照算，但畫面上看不到。
+       所以收一欄走自己的 API（deleteRosterCommander），跟刪隊、刪團一樣
+       按下去就真的刪掉那一列。 */
+
+    // 這一團目前每一欄填了誰：{ grp: 姓名 }。重畫指揮欄之前先存起來
+    function commanderValues_(groupDiv) {
+      var out = {};
+      Array.prototype.slice.call(groupDiv.querySelectorAll('.roster-cmd-name'))
+        .forEach(function (sel) { out[sel.dataset.group] = String(sel.value || ''); });
+      return out;
+    }
+
+    /* 照 groupDiv.dataset.commanders 把指揮欄整組重畫。
+       為什麼整組重畫而不是只加一個：欄數從 1 變 2 的時候，第一欄的標籤要從
+       「指揮：」變成「指揮一：」，而且 ＋／✕ 要永遠排在最後面。
+       原本填好的名字由 commanderValues_ 接回去。 */
+    function fillCommanderBox_(groupDiv) {
+      var cmdBox = groupDiv.querySelector('.roster-commander-box');
+      if (!cmdBox) return;
+      var name = groupDiv.dataset.group;
+      var n = clampCommanders_(groupDiv.dataset.commanders);
+      var keep = commanderValues_(groupDiv);
+
+      cmdBox.innerHTML = '';
+      rosterCommanderSlots_({ name: name, commanders: n }).forEach(function (c) {
+        var combo = createCommanderCombo(c.key, c.label);
+        /* 標籤跟輸入框包成一組再放進去。直接平鋪的話，欄位多到要換行時
+           會從「指揮三：」跟它的輸入框中間斷開，變成標籤留在上一行。 */
+        var slot = document.createElement('div');
+        slot.className = 'roster-commander-slot';
+        slot.appendChild(combo.label);
+        slot.appendChild(combo.box);
+        cmdBox.appendChild(slot);
+        var nm = keep[c.key];
+        if (nm) {
+          var sel = combo.box.querySelector('.roster-cmd-name');
+          // 這一欄原本的人可能已經被移出指揮名單，名字要留著不能清成空白
+          addCommanderMissingOption_(sel, nm);
+          sel.value = nm;
+          syncRosterNameCustomUI(combo.box);
+        }
+      });
+
+      if (n > 1) {
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'roster-cmd-del';
+        del.textContent = '✕';
+        del.title = '收掉最後一個指揮欄';
+        del.setAttribute('data-perm', 'roster_save');
+        if (!hasPerm_('roster_save')) del.classList.add('hidden');
+        del.onclick = function () { removeRosterCommander(groupDiv); };
+        cmdBox.appendChild(del);
+      }
+      if (n < ROSTER_MAX_COMMANDERS) {
+        var add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'roster-cmd-add';
+        add.textContent = '＋';
+        add.title = '這一團再加一個指揮';
+        add.setAttribute('data-perm', 'roster_save');
+        if (!hasPerm_('roster_save')) add.classList.add('hidden');
+        add.onclick = function () { addRosterCommander(groupDiv); };
+        cmdBox.appendChild(add);
+      }
+    }
+
+    // 欄數存在兩個地方：畫面上的 dataset（存檔時由 collectRosterGroups_ 讀）
+    // 跟 rosterGroups（整份重畫時由 createRosterGroupNode_ 讀），兩邊一起改
+    function setGroupCommanders_(groupDiv, n) {
+      var v = clampCommanders_(n);
+      groupDiv.dataset.commanders = String(v);
+      var i = rosterGroups.map(function (g) { return g.name; }).indexOf(groupDiv.dataset.group);
+      if (i >= 0) rosterGroups[i].commanders = v;
+      fillCommanderBox_(groupDiv);
+    }
+
+    function addRosterCommander(groupDiv) {
+      if (!hasPerm_('roster_save')) {
+        showAlertModal('你的身分（' + (currentAccessCategory || '未登入') + '）沒有改排表的權限');
+        return;
+      }
+      var n = clampCommanders_(groupDiv.dataset.commanders);
+      if (n >= ROSTER_MAX_COMMANDERS) {
+        showAlertModal('一團最多 ' + ROSTER_MAX_COMMANDERS + ' 個指揮');
+        return;
+      }
+      setGroupCommanders_(groupDiv, n + 1);
+      scheduleRosterAutoSave();
+    }
+
+    function removeRosterCommander(groupDiv) {
+      if (!hasPerm_('roster_save')) {
+        showAlertModal('你的身分（' + (currentAccessCategory || '未登入') + '）沒有改排表的權限');
+        return;
+      }
+      var group = groupDiv.dataset.group;
+      var n = clampCommanders_(groupDiv.dataset.commanders);
+      if (n <= 1) { showAlertModal('至少要留一個指揮欄'); return; }
+
+      // 只收最後一欄，所以要刪的就是第 n 欄那個 grp
+      var key = group + COMMANDER_SUFFIXES[n - 1];
+      var who = '';
+      Array.prototype.slice.call(groupDiv.querySelectorAll('.roster-cmd-name'))
+        .forEach(function (sel) {
+          if (sel.dataset.group === key) who = String(sel.value || '').trim();
+        });
+
+      function go() {
+        var date = getSharedDate(), session = currentRosterSession;
+        // 還沒送出去的改動先存掉，不然它會在刪掉之後才送達，又把那一列寫回去
+        flushPendingRosterSave(date, session);
+
+        function applyLocally() {
+          setGroupCommanders_(groupDiv, n - 1);
+          if (rosterBaseline) delete rosterBaseline.commanders[key];
+          scheduleRosterAutoSave();   // 欄數要寫進 roster_groups
+        }
+
+        if (!(window.google && google.script && google.script.run)) { applyLocally(); return; }
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.success === false) { showAlertModal(res.message || '收不掉'); return; }
+            applyLocally();
+          })
+          .withFailureHandler(function (err) { showAlertModal('收不掉：' + err.message); })
+          .deleteRosterCommander({
+            date: date, session: session, group: group, index: n,
+            actorEmail: currentAccessName, actorRoleName: currentAccessRoleName
+          });
+      }
+
+      if (!who) { go(); return; }
+      showConfirmModal(
+        '收掉「' + group + '」的' + COMMANDER_LABELS[n - 1].replace('：', '') + '？',
+        who + ' 現在掛在這一欄。收掉之後這一筆指揮記錄會直接刪掉 —— ' +
+        '如果他那一天沒有在別的地方當指揮，那天的指揮分也會跟著不見。',
+        go);
     }
 
     function createAddGroupButton_() {
@@ -6031,7 +6235,7 @@
         ? groups.slice().sort(function (a, b) { return (Number(a.ord) || 0) - (Number(b.ord) || 0); })
         : ROSTER_GROUPS_DEFAULT;
       rosterGroups = list.map(function (g) {
-        return { name: String(g.name), commanders: Number(g.commanders) === 2 ? 2 : 1 };
+        return { name: String(g.name), commanders: clampCommanders_(g.commanders) };
       });
       rebuildRosterGroups_();
     }
@@ -6093,9 +6297,14 @@
         showAlertModal('團名最多 ' + ROSTER_GROUP_NAME_MAX + ' 個字');
         revert(); return;
       }
-      // 「團名指揮二」是第二個指揮欄的 key，團名本身叫這個會跟別團的指揮撞在一起
-      if (to.slice(-3) === '指揮二') {
-        showAlertModal('團名不能以「指揮二」結尾');
+      /* 「團名指揮二／三／四」是第二欄以後的 key，團名本身叫這個會跟別團的
+         指揮撞成同一個 grp —— 一團叫「防守團指揮三」的話，它自己的第一欄
+         就是防守團的第三欄。後端 renameRosterGroup 也擋同一組後綴。 */
+      var badSuffix = COMMANDER_SUFFIXES.filter(function (s) {
+        return s && to.slice(-s.length) === s;
+      })[0];
+      if (badSuffix) {
+        showAlertModal('團名不能以「' + badSuffix + '」結尾');
         revert(); return;
       }
       if (rosterGroups.some(function (g) { return g.name === to; })) {
@@ -6145,7 +6354,10 @@
       rosterBaseline.slots = slots;
       var cmds = {};
       Object.keys(rosterBaseline.commanders).forEach(function (k) {
-        var nk = k === from ? to : (k === from + '指揮二' ? to + '指揮二' : k);
+        var nk = k;
+        for (var i = 0; i < COMMANDER_SUFFIXES.length; i++) {
+          if (k === from + COMMANDER_SUFFIXES[i]) { nk = to + COMMANDER_SUFFIXES[i]; break; }
+        }
         cmds[nk] = rosterBaseline.commanders[k];
       });
       rosterBaseline.commanders = cmds;
@@ -6170,8 +6382,9 @@
       Array.prototype.slice.call(document.querySelectorAll('.roster-cmd-name'))
         .forEach(function (sel) {
           var k = sel.dataset.group;
-          if (k === to) k = from;
-          else if (k === to + '指揮二') k = from + '指揮二';
+          for (var i = 0; i < COMMANDER_SUFFIXES.length; i++) {
+            if (k === to + COMMANDER_SUFFIXES[i]) { k = from + COMMANDER_SUFFIXES[i]; break; }
+          }
           var nm = snapshot.commanders[k] || '';
           sel.innerHTML = buildCommanderNameOptionsHtml();
           if (nm) addCommanderMissingOption_(sel, nm);
@@ -6205,8 +6418,9 @@
             Object.keys(rosterBaseline.slots).forEach(function (k) {
               if (k.indexOf(group + '|') === 0) delete rosterBaseline.slots[k];
             });
-            delete rosterBaseline.commanders[group];
-            delete rosterBaseline.commanders[group + '指揮二'];
+            COMMANDER_SUFFIXES.forEach(function (s) {
+              delete rosterBaseline.commanders[group + s];
+            });
           }
           refreshAllRosterNameOptions();   // 被刪掉的人要馬上回到候補名單
           scheduleRosterAutoSave();        // 剩下幾團的 grp_ord 會往前遞補

@@ -11,6 +11,7 @@
 | `prejoincheck.js` | 存名單時「自動補 X」那道保險絲還在嗎。見下。 |
 | `rostercheck.js` | 排表工具的回歸測試（88 條）：團／隊／搬家／存檔／後端對帳／純函式。 |
 | `whitecheck.js` | 白牌（第七種出勤狀態）。出勤率完全不算、排表照樣收他、欄位有沒有錯位。 |
+| `cmdcheck.js` | 一團多個指揮欄（最多四個）。改團名／刪團／收欄位三個地方有沒有都用同一份後綴表。 |
 | `deploy.ps1` | 部署後端。**這台機器的執行原則擋 .ps1**，要用 `powershell -ExecutionPolicy Bypass -File tools\deploy.ps1`，或直接下面那一行。 |
 
 ## 為什麼有 prejoincheck.js
@@ -40,6 +41,7 @@ node tools/crosscheck.js
 node tools/prejoincheck.js
 node tools/rostercheck.js
 node tools/whitecheck.js
+node tools/cmdcheck.js
 ```
 
 要用手操作網頁的話：
